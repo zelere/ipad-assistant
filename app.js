@@ -241,6 +241,7 @@ function renderFamily(){
 
   $('#fMembers').innerHTML=S.members.map(e=>`<div class="card item"><div><h3 style="overflow-wrap:anywhere">${esc(e)}</h3>${e===S.me?'<div class="meta">Te</div>':''}</div><div class="btns">${e!==S.me?`<button type="button" class="danger" data-mdel="${esc(e)}">Törlés</button>`:''}</div></div>`).join('');
   $('#meText').textContent=S.me?`Belépve: ${S.me}`:'';
+  $('#pwSetUser').value=S.me;
 }
 
 /* családi műveletek */
@@ -394,6 +395,27 @@ $('#pushTest').addEventListener('click',async()=>{
 
 /* ---------- belépés ---------- */
 let loginEmail='';
+const showForm=id=>{for(const f of ['#pwForm','#loginForm','#codeForm'])$(f).hidden=f!==id;$('#l-msg').textContent=''};
+$('#toCode').addEventListener('click',()=>{$('#l-email').value=$('#pw-email').value;showForm('#loginForm')});
+$('#toPw').addEventListener('click',()=>showForm('#pwForm'));
+$('#pwForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const email=$('#pw-email').value.trim().toLowerCase(),password=$('#pw-pass').value;
+  if(!email||!password){$('#l-msg').textContent='Írd be az e-mail címed és a jelszavad.';return}
+  $('#l-msg').textContent='Belépés…';
+  const {error}=await sb.auth.signInWithPassword({email,password});
+  if(error){console.warn(error);$('#l-msg').textContent=/invalid/i.test(error.message)?'Hibás e-mail cím vagy jelszó.':/rate|seconds|many/i.test(error.message)?'Túl sok próbálkozás. Várj egy kicsit.':'Nem sikerült belépni. Ellenőrizd az internetkapcsolatot.';return}
+  $('#pw-pass').value='';$('#l-msg').textContent='';
+});
+$('#pwSet').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const a=$('#pwNew').value,b=$('#pwNew2').value;
+  const err=a.length<8?'A jelszó legyen legalább 8 karakter.':a!==b?'A két jelszó nem egyezik.':'';
+  $('#pwerr').textContent=err;if(err)return;
+  const {error}=await sb.auth.updateUser({password:a});
+  if(error){console.warn(error);$('#pwerr').textContent=/same|different/i.test(error.message)?'Ez megegyezik a régi jelszóval. Válassz másikat.':/weak|short|characters/i.test(error.message)?'Ez a jelszó túl gyenge. Válassz hosszabbat.':'Nem sikerült menteni. Próbáld újra.';return}
+  $('#pwNew').value='';$('#pwNew2').value='';$('#pwerr').textContent='';toast('A jelszavad elmentve.');
+});
 $('#loginForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const email=$('#l-email').value.trim().toLowerCase();
@@ -419,7 +441,7 @@ $('#codeForm').addEventListener('submit',async e=>{
   if(error){$('#l-msg').textContent='Hibás vagy lejárt kód. Kérj újat.';console.warn(error);return}
   $('#l-msg').textContent='';
 });
-$('#l-back').addEventListener('click',()=>{$('#codeForm').hidden=true;$('#loginForm').hidden=false;$('#l-msg').textContent=''});
+$('#l-back').addEventListener('click',()=>showForm('#loginForm'));
 
 let started=false;
 async function onSession(session){

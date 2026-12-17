@@ -25,10 +25,17 @@
 <main id="login" data-view="login" hidden>
   <div class="wrap">
     <h1>Otthoni emlékeztetők</h1>
-    <p>Lépj be az e-mail címeddel. Küldünk egy kódot, azt kell beírnod.</p>
-    <form id="loginForm" novalidate>
+    <p>Lépj be az e-mail címeddel és a jelszavaddal.</p>
+    <form id="pwForm" novalidate>
+      <label for="pw-email">E-mail cím<input id="pw-email" type="email" autocomplete="username" inputmode="email"></label>
+      <label for="pw-pass">Jelszó<input id="pw-pass" type="password" autocomplete="current-password"></label>
+      <button type="submit">Belépés</button>
+      <button type="button" id="toCode" class="ghost">Nincs jelszavam, kódot kérek</button>
+    </form>
+    <form id="loginForm" novalidate hidden>
       <label for="l-email">E-mail cím<input id="l-email" type="email" autocomplete="email" inputmode="email"></label>
       <button type="submit">Kód küldése</button>
+      <button type="button" id="toPw" class="ghost">Vissza a jelszavas belépéshez</button>
     </form>
     <form id="codeForm" novalidate hidden>
       <label for="l-code">A levélben kapott kód<small style="color:#5b5b66;font-weight:400;display:block">Ha a levélben csak link van: nyomd hosszan a linket, válaszd a Link másolása lehetőséget, és illeszd be ide.</small><input id="l-code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"></label>
@@ -206,6 +213,14 @@
       <label for="m-email">Új e-mail cím<input id="m-email" type="email" inputmode="email" autocomplete="off"></label>
       <p id="merr" role="alert"></p>
       <div class="row"><button type="submit">Hozzáadás</button></div>
+    </form>
+    <form id="pwSet" class="card" style="margin-top:14px" novalidate>
+      <h3 style="font-size:21px;margin-bottom:12px">Saját jelszó</h3>
+      <input type="text" id="pwSetUser" autocomplete="username" hidden>
+      <label for="pwNew">Új jelszó<small>Legalább 8 karakter. Ezzel e-mail nélkül is be tudsz lépni, a tableten is.</small><input id="pwNew" type="password" autocomplete="new-password" minlength="8"></label>
+      <label for="pwNew2" style="margin-top:14px">Új jelszó még egyszer<input id="pwNew2" type="password" autocomplete="new-password"></label>
+      <p id="pwerr" role="alert"></p>
+      <div class="row"><button type="submit">Jelszó mentése</button></div>
     </form>
     <p style="margin-top:14px"><span class="note" id="meText"></span><br><button type="button" id="logout" class="ghost" style="margin-top:8px">Kijelentkezés</button></p>
   </section>

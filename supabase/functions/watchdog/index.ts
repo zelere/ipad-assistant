@@ -4,6 +4,8 @@
 // a few minutes ago with no log for today: if the display recorded no movement since the start time,
 // it writes the day's log and an alert, and pushes the alert to every subscribed phone.
 // The display does the same check itself; ids are shared (date_taskId), so whichever runs first wins.
+// It also backs up the medicine alarm: a reminder shown today whose medicines are still unticked
+// alert_min (+grace) minutes after it first appeared.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import webpush from "npm:web-push@3.6.7";
@@ -38,8 +40,10 @@ async function push(alert: { id: string; title: string; time: string; kind: stri
   webpush.setVapidDetails(URL_, pub, priv);
   const { data: subs } = await admin.from("push_subs").select("endpoint,sub");
   const payload = JSON.stringify({
-    title: alert.kind === "nomotion" ? "Nem volt mozgás" : "Nem volt mozgás, az emlékeztető kimaradt",
-    body: `${alert.title}: a kijelző ${fmt(alert.time)} óta nem érzékelt mozgást.`,
+    title: alert.kind === "meds" ? "Gyógyszer: nincs kipipálva" : alert.kind === "nomotion" ? "Nem volt mozgás" : "Nem volt mozgás, az emlékeztető kimaradt",
+    body: alert.kind === "meds"
+      ? `${alert.title}: ${fmt(alert.time)} óta még nincs kipipálva minden gyógyszer.`
+      : `${alert.title}: a kijelző ${fmt(alert.time)} óta nem érzékelt mozgást.`,
     tag: alert.id,
   });
   let sent = 0;
@@ -59,11 +63,33 @@ Deno.serve(async (req) => {
   if (!secret || req.headers.get("x-watchdog-key") !== secret) return json({ error: "forbidden" }, 403);
 
   const now = new Date(), L = local(now);
+  const results = [];
+
+  // Medicine alarm backup: shown today, medicines not all ticked, alert_min (+grace) passed, no alarm yet.
+  const { data: medTasks } = await admin.from("tasks").select("*").eq("active", true);
+  const withMeds = (medTasks ?? []).filter((t) => +(t.flow?.alert_min ?? 0) > 0 && (t.flow?.meds ?? []).length);
+  if (withMeds.length) {
+    const { data: openLogs } = await admin.from("logs").select("*").eq("date", L.date).eq("done", false).eq("meds_alerted", false).gt("count", 0)
+      .in("task_id", withMeds.map((t) => t.id));
+    for (const lg of openLogs ?? []) {
+      const t = withMeds.find((x) => x.id === lg.task_id)!;
+      const left = (t.flow.meds as string[]).map((_, i) => "g" + i).filter((i) => !(lg.ticked ?? []).includes(i));
+      if (!left.length || now.getTime() - new Date(lg.first_at).getTime() < (+t.flow.alert_min + GRACE_MIN) * 60000) continue;
+      const { data: claimed } = await admin.from("logs").update({ meds_alerted: true }).eq("id", lg.id).eq("meds_alerted", false).select();
+      if (!claimed?.length) continue;
+      const id = `${lg.id}_m`;
+      await admin.from("alerts").upsert({
+        id, date: L.date, task_id: t.id, title: t.title, time: t.time, priority: t.priority ?? "normal", count: lg.count, at: now.toISOString(), kind: "meds",
+      }, { onConflict: "id", ignoreDuplicates: true });
+      results.push({ task: t.id, meds: true, sent: await push({ id, title: t.title, time: t.time, kind: "meds" }) });
+    }
+  }
+
   const { data: tasks } = await admin.from("tasks").select("*").eq("active", true).in("trigger", ["nomotion", "motion"]);
   const due = (tasks ?? []).filter((t) =>
     t.until && (t.trigger === "nomotion" || t.fallback === "alert") &&
     (t.days ?? []).includes(L.wd) && L.min >= toMin(t.until) + GRACE_MIN);
-  if (!due.length) return json({ checked: 0 });
+  if (!due.length) return json({ checked: 0, results });
 
   const { data: logs } = await admin.from("logs").select("task_id").eq("date", L.date);
   const logged = new Set((logs ?? []).map((l) => l.task_id));
@@ -71,7 +97,6 @@ Deno.serve(async (req) => {
   const last = m?.last_at ? local(new Date(m.last_at)) : null;
   const seenOk = m?.seen_at && now.getTime() - new Date(m.seen_at).getTime() < 15 * 60000;
 
-  const results = [];
   for (const t of due) {
     if (logged.has(t.id)) continue;
     if (last && last.date === L.date && last.min >= toMin(t.time)) continue; // there was movement: the display handles it

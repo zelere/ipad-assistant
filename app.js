@@ -16,12 +16,13 @@ const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 const PRI={high:3,normal:2,low:1};
 const PRINAME={high:'Magas',normal:'Normál',low:'Alacsony'};
 const DAYS=['V','H','K','Sze','Cs','P','Szo'];
+const TICK_W='<svg class="tw" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const TICK='<svg class="tick" viewBox="0 0 24 24" aria-label="kész"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 
-const S={auth:'loading',me:'',tasks:new Map(),tasksReady:false,logs:new Map(),logsReady:false,day:null,programs:[],alerts:[],members:[],motion:null,conn:'connecting'};
+const S={auth:'loading',me:'',tasks:new Map(),tasksReady:false,logs:new Map(),logsReady:false,day:null,programs:[],alerts:[],members:[],motion:null,meas:[],conn:'connecting'};
 const hidden=new Map(); // feladat-azonosító -> eddig (ms) rejti el a „Később” ezen a kijelzőn
 let sb=null;
 const view=()=>{
@@ -39,6 +40,13 @@ const onDay=(t,d)=>t.active!==false&&t.title&&t.time&&Array.isArray(t.days)&&t.d
 const trig=t=>['motion','nomotion'].includes(t.trigger)?t.trigger:'time';
 const dayAt=m=>{const d=new Date();d.setHours(Math.floor(m/60),m%60,0,0);return d.getTime()};
 const fmtWin=t=>trig(t)==='time'?fmtT(t.time):t.until?`${fmtT(t.time)}–${fmtT(t.until)}`:`${fmtT(t.time)} után`;
+const F=t=>{const f=t.flow||{};const arr=a=>Array.isArray(a)?a.filter(x=>typeof x==='string'&&x.trim()):[];
+  return {meds:arr(f.meds),items:arr(f.items),measures:arr(f.measures),answers:['meal','yesno'].includes(f.answers)?f.answers:'done',
+    later_min:Math.max(1,+f.later_min||30),followup:f.followup||'',followup_min:Math.max(1,+f.followup_min||10),alert_min:Math.max(0,+f.alert_min||0),no_text:f.no_text||''}};
+const allItems=t=>{const f=F(t);return [...f.meds.map((x,i)=>({id:'g'+i,text:x,med:true})),...f.items.map((x,i)=>({id:'e'+i,text:x}))]};
+const medsLeft=(t,lg)=>F(t).meds.map((_,i)=>'g'+i).filter(i=>!(lg?.ticked||[]).includes(i));
+const MEAS={glucose:'vércukor',bp:'vérnyomás'};
+const fmtMeas=m=>m.kind==='glucose'?`${String(m.v1).replace('.',',')} mmol/l`:`${m.v1}/${m.v2}`+(m.v3?`, pulzus ${m.v3}`:'');
 const todaysTasks=()=>{const d=new Date();return [...S.tasks].filter(([,t])=>onDay(t,d)).sort((a,b)=>toMin(a[1].time)-toMin(b[1].time))};
 function status(id,t){
   const lg=S.logs.get(id),k=trig(t);
@@ -48,6 +56,9 @@ function status(id,t){
   if(lg?.outcome==='skipped')return {k:'up',txt:'Kimaradt: nem volt mozgás'};
   if(lg?.done) return {k:'done',txt:'Kész'+(lg.done_at?` (${fmtIso(lg.done_at)})`:''),by:lg.done_by};
   if(lg?.alerted) return {k:'missed',txt:`${lg.count}× megjelent, nem jött válasz`};
+  if(lg&&lg.phase==='followup')return {k:'showing',txt:lg.next_at&&new Date(lg.next_at)>new Date()?`Elment enni, ${fmtIso(lg.next_at)}-kor visszakérdez`:`Visszakérdez: ${F(t).followup||'Ettél már?'}`};
+  if(lg&&lg.next_at&&new Date(lg.next_at)>new Date())return {k:'showing',txt:`Később, ${fmtIso(lg.next_at)}-kor újra megjelenik`};
+  if(lg&&lg.phase==='answered')return {k:'showing',txt:'Még nincs minden kipipálva'};
   if(lg) return {k:'showing',txt:`Most a képernyőn (${lg.count}/${lim(t)}. alkalom)`};
   const nowMin=new Date().getHours()*60+new Date().getMinutes(),open=nowMin>=toMin(t.time);
   if(k==='motion')return {k:'up',txt:open?'Az első mozgásra vár'+(t.until?` (${fmtT(t.until)}-ig)`:''):'Még nem esedékes'};
@@ -103,9 +114,10 @@ const loaders={
   },
   async alerts(){S.alerts=await ok(sb.from('alerts').select('*').order('at',{ascending:false}).limit(30))},
   async motion(){const r=await ok(sb.from('motion_days').select('*').eq('date',ymd(new Date())).maybeSingle());S.motion=r||null},
+  async meas(){S.meas=await ok(sb.from('measurements').select('*').gte('date',ymd(addDays(new Date(),-14))).order('at',{ascending:false}).limit(100))},
   async members(){S.members=(await ok(sb.from('members').select('email').order('added_at'))).map(r=>r.email)},
 };
-const tableLoader={tasks:'tasks',logs:'day',programs:'day',alerts:'alerts',members:'members',motion_days:'motion'};
+const tableLoader={tasks:'tasks',logs:'day',programs:'day',alerts:'alerts',members:'members',motion_days:'motion',measurements:'meas'};
 const pending=new Set();let flushT=null;
 function reload(...names){for(const n of names)pending.add(n);clearTimeout(flushT);flushT=setTimeout(flush,200)}
 async function flush(){
@@ -116,7 +128,7 @@ async function flush(){
   if(names.includes('alerts'))onAlerts();
   tick();
 }
-const reloadAll=()=>reload('tasks','day','alerts','members','motion');
+const reloadAll=()=>reload('tasks','day','alerts','members','motion','meas');
 function listen(){
   sb.channel('otthon')
     .on('postgres_changes',{event:'*',schema:'public'},p=>{const n=tableLoader[p.table];if(n)reload(n)})
@@ -156,10 +168,16 @@ async function tick(){
         continue;
       }
       if(k==='nomotion'||!lg.count)continue;
+      const f=F(t);
+      if(f.alert_min&&!lg.done&&!lg.meds_alerted&&medsLeft(t,lg).length&&now-new Date(lg.first_at)>=f.alert_min*60000){
+        S.logs.set(id,{...lg,meds_alerted:true});
+        await write(()=>ok(sb.from('logs').update({meds_alerted:true}).eq('id',logId)));
+        await raiseAlert(id,t,lg.count,iso,'meds');
+      }
       if(lg.done||lg.alerted)continue;
-      if(now-new Date(lg.last_at)<repMs(t))continue;
+      if(lg.next_at?now<new Date(lg.next_at):now-new Date(lg.last_at)<repMs(t))continue;
       if(lg.count<lim(t)){
-        const upd={count:lg.count+1,last_at:iso};
+        const upd={count:lg.count+1,last_at:iso,next_at:null};
         S.logs.set(id,{...lg,...upd});hidden.delete(id);ring(t);
         await write(()=>ok(sb.from('logs').update(upd).eq('id',logId)));
       }else{
@@ -185,8 +203,8 @@ async function closeTask(id,t,iso,alertKind,okText){
   if(saved&&alertKind)await raiseAlert(id,t,0,iso,alertKind);
 }
 async function raiseAlert(id,t,count,iso,kind){
-  const logId=`${S.day}_${id}`;
-  const title=kind!=='reminder'&&!detectorAlive()?`${t.title} (a mozgásérzékelés nem futott)`:t.title;
+  const logId=`${S.day}_${id}`+(kind==='meds'?'_m':'');
+  const title=(kind==='nomotion'||kind==='motion_missed')&&!detectorAlive()?`${t.title} (a mozgásérzékelés nem futott)`:t.title;
   const saved=await write(()=>ok(sb.from('alerts').upsert({id:logId,date:S.day,task_id:id,title,time:t.time,priority:t.priority||'normal',count,at:iso,kind},{onConflict:'id',ignoreDuplicates:true})));
   if(saved)sb.functions.invoke('notify',{body:{action:'alert',id:logId}}).then(r=>{if(r.error)console.warn(r.error)});
 }
@@ -280,17 +298,53 @@ async function prune(){
 async function markDone(id,by){
   const t=S.tasks.get(id);if(!t||!sb)return;
   const lg=S.logs.get(id),iso=new Date().toISOString(),logId=`${S.day}_${id}`;
-  const row={...(lg||{id:logId,date:S.day,task_id:id,title:t.title,time:t.time,count:0,alerted:false}),done:true,done_at:iso,done_by:by};
+  const row={...(lg||{id:logId,date:S.day,task_id:id,title:t.title,time:t.time,count:0,alerted:false}),done:true,done_at:iso,done_by:by,
+    ticked:allItems(t).map(i=>i.id),phase:'answered',next_at:null};
   S.logs.set(id,row);render();renderOverlay();
   await write(()=>ok(sb.from('logs').upsert(row)));
-  if(lg?.alerted)try{await ok(sb.from('alerts').update({resolved:true,resolved_at:iso,resolved_by:by}).eq('id',logId))}catch(e){console.warn(e)}
+  if(lg?.alerted||lg?.meds_alerted)try{await ok(sb.from('alerts').update({resolved:true,resolved_at:iso,resolved_by:by}).in('id',[logId,logId+'_m']).eq('resolved',false))}catch(e){console.warn(e)}
+}
+async function updLog(id,upd){
+  const lg=S.logs.get(id);if(!lg)return;
+  S.logs.set(id,{...lg,...upd});render();renderOverlay();
+  await write(()=>ok(sb.from('logs').update(upd).eq('id',lg.id)));
+}
+// Egy tétel kipipálása; ha minden kész (és a kérdésre is válaszolt), a feladat kész.
+async function tickItem(id,item){
+  const t=S.tasks.get(id),lg=S.logs.get(id);if(!t||!lg)return;
+  const tk=new Set(lg.ticked||[]);tk.has(item)?tk.delete(item):tk.add(item);
+  const ticked=[...tk],all=allItems(t).every(i=>tk.has(i.id));
+  if(all&&(F(t).answers==='done'||lg.phase==='answered'))return markDone(id,'A kijelzőn');
+  await updLog(id,{ticked});
+  if(!medsLeft(t,{ticked}).length&&lg.meds_alerted){
+    const iso=new Date().toISOString();
+    try{await ok(sb.from('alerts').update({resolved:true,resolved_at:iso,resolved_by:'Kipipálta a kijelzőn'}).eq('id',lg.id+'_m'))}catch(e){console.warn(e)}
+  }
+}
+function say(msg){const t=$('#toast');t.classList.add('big');toast(msg);setTimeout(()=>t.classList.remove('big'),5200)}
+async function answer(id,act){
+  const t=S.tasks.get(id),lg=S.logs.get(id);if(!t||!lg)return;
+  const f=F(t),now=Date.now(),inMin=m=>new Date(now+m*60000).toISOString();
+  const finish=async()=>{
+    if(allItems(t).every(i=>(lg.ticked||[]).includes(i.id)))return markDone(id,'A kijelzőn');
+    await updLog(id,{phase:'answered',next_at:null});
+  };
+  if(act==='done')return markDone(id,'A kijelzőn');
+  if(act==='later'){const base=lg.alerted?now:new Date(lg.last_at||now).getTime();hidden.set(id,Math.max(now+60000,base+repMs(t)));renderOverlay();return}
+  if(act==='notyet'){say(`Rendben, ${f.later_min} perc múlva újra szólok.`);return updLog(id,{next_at:inMin(f.later_min)})}
+  if(act==='eat'){say('Jó étvágyat!');return updLog(id,{phase:'followup',next_at:inMin(f.followup_min)})}
+  if(act==='yes')return finish();
+  if(act==='no'){
+    if(lg.phase==='followup'){say(`Rendben, ${f.followup_min} perc múlva újra megkérdezem.`);return updLog(id,{next_at:inMin(f.followup_min)})}
+    say(f.no_text||`Rendben, ${repMs(t)/60000} perc múlva újra megkérdezem.`);return updLog(id,{next_at:inMin(repMs(t)/60000)});
+  }
 }
 
 /* ---------- a kijelző rajzolása ---------- */
 let curOver=null;
 function dueList(){
   const now=Date.now();
-  return todaysTasks().filter(([id])=>{const lg=S.logs.get(id);return lg&&lg.count>0&&!lg.done&&!((hidden.get(id)||0)>now)})
+  return todaysTasks().filter(([id])=>{const lg=S.logs.get(id);return lg&&lg.count>0&&!lg.done&&!((hidden.get(id)||0)>now)&&!(lg.next_at&&new Date(lg.next_at).getTime()>now)})
     .sort((a,b)=>(PRI[b[1].priority]||2)-(PRI[a[1].priority]||2)||toMin(a[1].time)-toMin(b[1].time));
 }
 function renderOverlay(){
@@ -302,18 +356,63 @@ function renderOverlay(){
   o.className=t.priority==='high'?'high':t.priority==='low'?'low':'';
   const olg=S.logs.get(id);
   $('#oTime').textContent=trig(t)!=='time'&&olg?.first_at?fmtIso(olg.first_at):fmtT(t.time);
-  $('#oTitle').textContent=t.title;
-  $('#oNote').textContent=t.note||'';
+  const f=F(t),phase=olg?.phase||'main',fu=phase==='followup',tk=new Set(olg?.ticked||[]);
+  const title=fu?(f.followup||'Ettél már?'):t.title;
+  $('#oTitle').textContent=title;
+  $('#oTitle').classList.toggle('long',title.length>28);
+  $('#oNote').textContent=fu?'':t.note||'';
+  const since=olg?.first_at?new Date(olg.first_at).getTime():0;
+  const measHtml=fu?'':f.measures.filter(k=>MEAS[k]).map(k=>{
+    const m=S.meas.find(x=>x.kind===k&&new Date(x.at).getTime()>=since-3600000);
+    return `<button type="button" class="mbtn${m?' got':''}" data-meas="${k}">${m?`${TICK_W} ${cap(MEAS[k])}: ${esc(fmtMeas(m))}`:(k==='bp'?'Megmértem a vérnyomásom':'Megmértem a vércukrom')}</button>`;
+  }).join('');
+  const items=fu?[]:allItems(t);
+  const listHtml=items.map(i=>`<li><button type="button" class="ochk${tk.has(i.id)?' on':''}" data-tick="${i.id}" aria-pressed="${tk.has(i.id)}"><span class="box">${tk.has(i.id)?TICK_W:''}</span>${esc(i.text)}</button></li>`).join('');
+  const B=(act,txt,cls)=>`<button type="button" class="${cls}" data-act="${act}">${txt}</button>`;
+  let btns;
+  if(fu||(phase==='main'&&f.answers==='yesno'))btns=B('yes',`${TICK_W} Igen`,'big')+B('no','Nem','big alt');
+  else if(phase==='main'&&f.answers==='meal')btns=B('eat','Megyek, eszem valamit','big')+B('notyet','Még nem vagyok éhes, később eszem','sec');
+  else btns=B('done',`${TICK_W} Kész`,'big')+B('later','Később','sec');
+  const html=`<div class="omeas">${measHtml}</div><ul class="olist">${listHtml}</ul><div class="obtns">${btns}</div>`;
+  if(html!==o._last){o._last=html;$('#oBody').innerHTML=html}
   $('#oMore').textContent=due.length>1?`Utána még ${due.length-1} emlékeztető következik`:'';
   const wasHidden=o.hidden;o.hidden=false;
-  if(wasHidden)$('#oDone').focus({preventScroll:true});
+  if(wasHidden)o.querySelector('.obtns button')?.focus({preventScroll:true});
 }
-$('#oDone').addEventListener('click',()=>{if(curOver)markDone(curOver,'A kijelzőn')});
-$('#oLater').addEventListener('click',()=>{
-  const id=curOver,t=S.tasks.get(id),lg=S.logs.get(id);if(!id||!t)return;
-  const base=lg?.alerted?Date.now():new Date(lg?.last_at||Date.now()).getTime();
-  hidden.set(id,Math.max(Date.now()+60000,base+repMs(t)));renderOverlay();
+$('#over').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||!curOver)return;
+  if(b.dataset.act)answer(curOver,b.dataset.act);
+  else if(b.dataset.tick)tickItem(curOver,b.dataset.tick);
+  else if(b.dataset.meas)openMeas(b.dataset.meas);
 });
+
+/* ---------- mérések beírása a kijelzőn ---------- */
+let measKind=null;
+function openMeas(kind){
+  measKind=kind;
+  $('#mTitle').textContent=kind==='glucose'?'Mennyi lett a vércukrod?':'Mekkora lett a vérnyomásod?';
+  $('#mFields').innerHTML=kind==='glucose'
+    ?'<label for="mv1">Vércukor (mmol/l)<input id="mv1" inputmode="decimal" autocomplete="off" placeholder="6,4"></label>'
+    :'<div class="grid"><label for="mv1">Felső érték<input id="mv1" inputmode="numeric" autocomplete="off" placeholder="130"></label><label for="mv2">Alsó érték<input id="mv2" inputmode="numeric" autocomplete="off" placeholder="80"></label><label for="mv3">Pulzus<small>Nem kötelező</small><input id="mv3" inputmode="numeric" autocomplete="off" placeholder="72"></label></div>';
+  $('#mErr').textContent='';$('#meas').hidden=false;$('#mv1').focus();
+}
+const num=id=>{const v=($('#'+id)?.value||'').trim().replace(',','.');return v===''?null:+v};
+$('#mCancel').addEventListener('click',()=>{$('#meas').hidden=true});
+$('#mSave').addEventListener('click',async()=>{
+  const v1=num('mv1'),v2=num('mv2'),v3=num('mv3'),bad=x=>x===null||!isFinite(x);
+  let err='';
+  if(measKind==='glucose'){if(bad(v1)||v1<1||v1>35)err='Írd be a mért értéket, például 6,4.'}
+  else if(bad(v1)||bad(v2)||v1<60||v1>260||v2<30||v2>160)err='Írd be a felső és az alsó értéket, például 130 és 80.';
+  else if(v3!==null&&(!isFinite(v3)||v3<30||v3>220))err='A pulzus 30 és 220 között legyen, vagy hagyd üresen.';
+  $('#mErr').textContent=err;if(err)return;
+  const row={date:ymd(new Date()),kind:measKind,v1,v2:measKind==='bp'?v2:null,v3:measKind==='bp'?v3:null,by:isDisplay()?'A kijelzőn':(myName()||S.me),at:new Date().toISOString()};
+  if(await write(()=>ok(sb.from('measurements').insert(row)))){
+    S.meas=[row,...S.meas];$('#meas').hidden=true;o_reset();say('Köszönöm, elmentettem.');reload('meas');
+  }
+});
+$('#addGlu').addEventListener('click',()=>openMeas('glucose'));
+$('#addBp').addEventListener('click',()=>openMeas('bp'));
+const o_reset=()=>{$('#over')._last='';renderOverlay()};
 function renderDisplay(){
   const now=new Date(),today=ymd(now),tom=ymd(addDays(now,1));
   const prow=p=>`<li><span class="t">${p.time?esc(fmtT(p.time)):'Egész nap'}</span><span class="what">${esc(p.title)}${p.note?`<br><span class="s">${esc(p.note)}</span>`:''}</span><span></span></li>`;
@@ -348,16 +447,18 @@ function renderFamily(){
   $('#fAlerts').innerHTML=al.length?al.map(a=>{
     const open=!a.ack&&!a.resolved;
     const sub=a.resolved?`Végül elkészült (${esc(fmtIso(a.resolved_at))})`+(a.resolved_by?`, ${esc(a.resolved_by)}`:''):a.ack?`${esc(a.ack_by||'Valaki')} intézi (${esc(fmtIso(a.ack_at))} óta)`:'Még senki nem válaszolt';
-    const head=a.kind==='nomotion'?`${a.title}: nem volt mozgás`:a.kind==='motion_missed'?`${a.title}: kimaradt, nem volt mozgás`:`${a.title}: nincs válasz`;
-    const meta=a.kind==='nomotion'||a.kind==='motion_missed'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nem érzékelt mozgást a kijelző · riasztás: ${fmtIso(a.at)}`:`${fmtDay(a.date)} · emlékeztető: ${fmtT(a.time)} · ${a.count}× jelent meg · riasztás: ${fmtIso(a.at)}`;
+    const head=a.kind==='meds'?`${a.title}: a gyógyszerek nincsenek kipipálva`:a.kind==='nomotion'?`${a.title}: nem volt mozgás`:a.kind==='motion_missed'?`${a.title}: kimaradt, nem volt mozgás`:`${a.title}: nincs válasz`;
+    const meta=a.kind==='meds'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nincs kipipálva minden gyógyszer · riasztás: ${fmtIso(a.at)}`:a.kind==='nomotion'||a.kind==='motion_missed'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nem érzékelt mozgást a kijelző · riasztás: ${fmtIso(a.at)}`:`${fmtDay(a.date)} · emlékeztető: ${fmtT(a.time)} · ${a.count}× jelent meg · riasztás: ${fmtIso(a.at)}`;
     return `<div class="card item alert ${open?'':'ok'}"><div><h3>${esc(head)}</h3><div class="meta">${esc(meta)}</div><div class="meta"><b>${sub}</b></div></div><div class="btns">${open?`<button type="button" data-ack="${esc(a.id)}">Intézem</button>`:''}</div></div>`;
   }).join(''):'<p class="note">Nincs riasztás. Ha egy emlékeztetőre a határig nem jön válasz, itt jelenik meg.</p>';
 
   const m=S.motion?.date===today()?S.motion:null,lm=lastMotion();
   const alive=detectorAlive();
   $('#fMotion').innerHTML=`<h3>Mozgás ma</h3><div class="meta"><b>${lm?`Először ${esc(fmtIso(m?.first_at||new Date(lm).toISOString()))}, utoljára ${esc(fmtIso(new Date(lm).toISOString()))}`:'Ma még nem érzékelt mozgást a kijelző.'}</b></div><div class="meta ${alive?'st-done':'st-missed'}">${alive?'A kijelző figyeli a mozgást.':`A mozgásérzékelés most nem fut a kijelzőn${m?.seen_at?` (utolsó jel: ${esc(fmtIso(m.seen_at))})`:''}. A kijelzőn a „Mozgásérzékelés” gombbal kapcsolható be.`}</div>`;
+  $('#fMeas').innerHTML=S.meas.length?S.meas.slice(0,30).map(m=>`<div class="card item"><div><h3>${esc(cap(MEAS[m.kind]||m.kind))}: ${esc(fmtMeas(m))}</h3><div class="meta">${esc(fmtDay(m.date))}, ${esc(fmtIso(m.at))}${m.by?` · ${esc(m.by)}`:''}</div></div><div class="btns"></div></div>`).join(''):'<p class="note">Még nincs mérés. A kijelzőn a mérés gombokkal lehet beírni, vagy itt lent.</p>';
   const tt=todaysTasks();
-  $('#fToday').innerHTML=tt.length?tt.map(([id,t])=>{const st=status(id,t);return `<div class="card item"><div><h3>${esc(fmtWin(t))} · ${esc(t.title)}</h3><div class="meta st-${st.k}"><b>${esc(st.txt)}</b>${st.by?` · ${esc(st.by)}`:''}</div></div><div class="btns">${st.k!=='done'&&trig(t)!=='nomotion'&&S.logs.get(id)?.outcome!=='skipped'?`<button type="button" class="ghost" data-done="${esc(id)}">Késznek jelölöm</button>`:''}</div></div>`}).join(''):'<p class="note">Mára nincs beállított emlékeztető.</p>';
+  $('#fToday').innerHTML=tt.length?tt.map(([id,t])=>{const st=status(id,t);const lgx=S.logs.get(id),its=allItems(t);const itl=its.length&&lgx?.count?`<div class="meta">${its.map(i=>`${(lgx.ticked||[]).includes(i.id)?'✓':'○'} ${esc(i.text)}`).join(' · ')}</div>`:'';
+    return `<div class="card item"><div><h3>${esc(fmtWin(t))} · ${esc(t.title)}</h3><div class="meta st-${st.k}"><b>${esc(st.txt)}</b>${st.by?` · ${esc(st.by)}`:''}</div>${itl}</div><div class="btns">${st.k!=='done'&&trig(t)!=='nomotion'&&S.logs.get(id)?.outcome!=='skipped'?`<button type="button" class="ghost" data-done="${esc(id)}">Késznek jelölöm</button>`:''}</div></div>`}).join(''):'<p class="note">Mára nincs beállított emlékeztető.</p>';
 
   const all=[...S.tasks].sort((a,b)=>toMin(a[1].time)-toMin(b[1].time));
   $('#fTasks').innerHTML=all.length?all.map(([id,t])=>{
@@ -366,7 +467,8 @@ function renderFamily(){
     const k=trig(t),FB={none:'ha nincs mozgás, kimarad',show:`ha nincs mozgás, ${fmtT(t.until)}-kor akkor is megjelenik`,alert:`ha nincs mozgás, ${fmtT(t.until)}-kor riasztás`};
     const how=k==='nomotion'?`ha ${fmtT(t.time)} és ${fmtT(t.until)} között nincs mozgás, riasztás a családnak`
       :(k==='motion'?`az első mozgásra${t.until?` · ${FB[t.fallback]||FB.none}`:''} · `:'')+`${repMs(t)/60000} percenként, legfeljebb ${lim(t)}×${t.alert_family===false?' · riasztás nélkül':' · utána riasztás a családnak'}`;
-    return `<div class="card item"><div><h3>${esc(fmtWin(t))} · ${esc(t.title)} ${k==='nomotion'?'<span class="chip high">Mozgásfigyelés</span>':`<span class="chip ${p}">${PRINAME[p]}</span>`}${k==='motion'?' <span class="chip normal">Mozgásra</span>':''}${t.active===false?' <span class="chip low">Szüneteltetve</span>':''}</h3><div class="meta">${esc(days)} · ${esc(how)}</div>${t.note?`<div class="meta">${esc(t.note)}</div>`:''}</div><div class="btns"><button type="button" class="ghost" data-edit="${esc(id)}">Szerkesztés</button><button type="button" class="danger" data-del="${esc(id)}">Törlés</button></div></div>`;
+    const fl=F(t),fx=[fl.meds.length?`gyógyszerek: ${fl.meds.join(', ')}`+(fl.alert_min?` (riasztás ${fl.alert_min} perc után)`:''):'',fl.items.length?`teendők: ${fl.items.join(', ')}`:'',fl.measures.length?`mérés: ${fl.measures.map(x=>MEAS[x]).join(', ')}`:'',fl.answers==='meal'?`étkezés, visszakérdez: „${fl.followup||'Ettél már?'}”`:fl.answers==='yesno'?'Igen / Nem kérdés':''].filter(Boolean).join(' · ');
+    return `<div class="card item"><div><h3>${esc(fmtWin(t))} · ${esc(t.title)} ${k==='nomotion'?'<span class="chip high">Mozgásfigyelés</span>':`<span class="chip ${p}">${PRINAME[p]}</span>`}${k==='motion'?' <span class="chip normal">Mozgásra</span>':''}${t.active===false?' <span class="chip low">Szüneteltetve</span>':''}</h3><div class="meta">${esc(days)} · ${esc(how)}</div>${fx?`<div class="meta">${esc(fx)}</div>`:''}${t.note?`<div class="meta">${esc(t.note)}</div>`:''}</div><div class="btns"><button type="button" class="ghost" data-edit="${esc(id)}">Szerkesztés</button><button type="button" class="danger" data-del="${esc(id)}">Törlés</button></div></div>`;
   }).join(''):'<p class="note">Még nincs emlékeztető. Az elsőt lent veheted fel.</p>';
 
   $('#fProgs').innerHTML=S.programs.length?S.programs.slice(0,40).map(p=>`<div class="card item"><div><h3>${esc(p.title)}</h3><div class="meta">${esc(fmtDay(p.date))}${p.time?', '+esc(fmtT(p.time)):', egész nap'}</div>${p.note?`<div class="meta">${esc(p.note)}</div>`:''}</div><div class="btns"><button type="button" class="danger" data-pdel="${esc(p.id)}">Törlés</button></div></div>`).join(''):'<p class="note">Nincs tervezett program.</p>';
@@ -414,7 +516,10 @@ function formMode(){
   $('#f-until-w').hidden=k==='time';
   $('#f-until-s').textContent=k==='nomotion'?'Ha eddig nincs mozgás, riasztást kap a család.':'Nem kötelező. Eddig vár a mozgásra.';
   $('#f-fb-w').hidden=k!=='motion'||!u;
-  for(const sel of ['#f-note-w','#f-repgrid','#f-alert-w'])$(sel).hidden=k==='nomotion';
+  for(const sel of ['#f-note-w','#f-repgrid','#f-alert-w','#f-more'])$(sel).hidden=k==='nomotion';
+  const a=$('#f-ans').value;
+  $('#f-meal-w').hidden=a!=='meal';$('#f-no-w').hidden=a!=='yesno';
+  $('#f-alertmin-w').hidden=!$('#f-meds').value.trim();
 }
 function explain(){
   formMode();
@@ -432,8 +537,8 @@ function explain(){
   const shows=[...Array(l)].map((_,i)=>at(i*r));
   $('#f-explain').textContent=`Ha senki nem nyomja meg a Kész gombot, az emlékeztető ekkor jelenik meg: ${shows.join(', ')}`+(al?`. ${at(l*r)}-kor riasztást kapnak a családtagok telefonjai.`:'.');
 }
-for(const id of ['f-rep','f-lim','f-time','f-alert','f-trig','f-until','f-fb'])$('#'+id).addEventListener('input',explain);
-function resetForm(){$('#taskForm').reset();$('#f-trig').value='time';$('#f-until').value='';$('#f-fb').value='none';$('#f-id').value='';$('#formTitle').textContent='Új emlékeztető';$('#f-cancel').hidden=true;$('#ferr').textContent='';explain()}
+for(const id of ['f-rep','f-lim','f-time','f-alert','f-trig','f-until','f-fb','f-ans','f-meds'])$('#'+id).addEventListener('input',explain);
+function resetForm(){$('#taskForm').reset();$('#f-more').open=false;$('#f-trig').value='time';$('#f-until').value='';$('#f-fb').value='none';$('#f-id').value='';$('#formTitle').textContent='Új emlékeztető';$('#f-cancel').hidden=true;$('#ferr').textContent='';explain()}
 function editTask(id){
   const t=S.tasks.get(id);if(!t)return;
   $('#f-id').value=id;$('#f-title').value=t.title||'';$('#f-time').value=t.time||'09:00';$('#f-note').value=t.note||'';
@@ -441,6 +546,10 @@ function editTask(id){
   $('#f-rep').value=repMs(t)/60000;$('#f-lim').value=lim(t);$('#f-pri').value=PRI[t.priority]?t.priority:'normal';
   $('#f-alert').checked=t.alert_family!==false;$('#f-active').checked=t.active!==false;
   $('#f-trig').value=trig(t);$('#f-until').value=t.until||'';$('#f-fb').value=t.fallback||'none';
+  const fl=F(t);$('#f-meds').value=fl.meds.join('\n');$('#f-items').value=fl.items.join('\n');$('#f-alertmin').value=fl.alert_min||90;
+  $('#f-m-glucose').checked=fl.measures.includes('glucose');$('#f-m-bp').checked=fl.measures.includes('bp');
+  $('#f-ans').value=fl.answers;$('#f-later').value=fl.later_min;$('#f-fq').value=fl.followup;$('#f-fmin').value=fl.followup_min;$('#f-notext').value=fl.no_text;
+  $('#f-more').open=!!(fl.meds.length||fl.items.length||fl.measures.length||fl.answers!=='done');
   $('#formTitle').textContent='Emlékeztető szerkesztése';$('#f-cancel').hidden=false;explain();
   $('#taskForm').scrollIntoView({block:'start'});$('#f-title').focus({preventScroll:true});
 }
@@ -449,11 +558,16 @@ $('#taskForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const days=[0,1,2,3,4,5,6].filter(d=>$('#f-d'+d).checked);
   const id=$('#f-id').value||('t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
-  const row={id,title:$('#f-title').value.trim(),time:$('#f-time').value,note:$('#f-note').value.trim(),days,
+  const row={id,title:$('#f-title').value.trim().slice(0,100),time:$('#f-time').value,note:$('#f-note').value.trim(),days,
     repeat_min:Math.min(240,Math.max(1,Math.round(+$('#f-rep').value||10))),lim:Math.min(10,Math.max(1,Math.round(+$('#f-lim').value||3))),
     priority:$('#f-pri').value,alert_family:$('#f-alert').checked,active:$('#f-active').checked,updated_at:new Date().toISOString(),
     trigger:$('#f-trig').value,until:$('#f-trig').value==='time'?'':$('#f-until').value,fallback:'none'};
   if(row.trigger==='motion'&&row.until)row.fallback=$('#f-fb').value;
+  const lines=id=>$(id).value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,12).map(x=>x.slice(0,60));
+  row.flow={meds:lines('#f-meds'),items:lines('#f-items'),measures:['glucose','bp'].filter(k=>$('#f-m-'+k).checked),answers:$('#f-ans').value,
+    alert_min:Math.min(600,Math.max(0,Math.round(+$('#f-alertmin').value||0))),later_min:Math.min(240,Math.max(1,Math.round(+$('#f-later').value||30))),
+    followup:$('#f-fq').value.trim().slice(0,80),followup_min:Math.min(240,Math.max(1,Math.round(+$('#f-fmin').value||10))),no_text:$('#f-notext').value.trim().slice(0,80)};
+  if(!row.flow.meds.length)row.flow.alert_min=0;
   if(row.trigger==='nomotion'){row.note='';row.alert_family=true}
   const err=!row.title?'Írd be, mire emlékeztessen.':!row.time?'Válassz időpontot.':!days.length?'Válassz legalább egy napot.'
     :row.trigger==='nomotion'&&!row.until?'Add meg, meddig várjon mozgásra.'
@@ -498,7 +612,7 @@ function onAlerts(){
   if(fresh.length){
     alarmFor=fresh[0].id;
     const f=fresh[0];
-    $('#alarmText').textContent=f.kind==='nomotion'||f.kind==='motion_missed'?`${f.title}: ${fmtT(f.time)} óta nem volt mozgás a kijelzőnél`:`${f.title} (${fmtT(f.time)}): nincs válasz a kijelzőn`;
+    $('#alarmText').textContent=f.kind==='meds'?`${f.title}: a gyógyszerek még nincsenek kipipálva`:f.kind==='nomotion'||f.kind==='motion_missed'?`${f.title}: ${fmtT(f.time)} óta nem volt mozgás a kijelzőnél`:`${f.title} (${fmtT(f.time)}): nincs válasz a kijelzőn`;
     $('#alarm').hidden=false;startAlarm();
   }else if(!open.some(a=>a.id===alarmFor))silence();
 }

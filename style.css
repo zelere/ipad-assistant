@@ -58,11 +58,31 @@ label small{font-weight:400;color:var(--mute);display:block}
 #over.low{background:#30475e}
 #oTime{font-size:clamp(22px,3vw,36px);opacity:.9}
 #oTitle{font-size:clamp(48px,9vw,120px);font-weight:700;line-height:1.02;overflow-wrap:anywhere}
+#oTitle.long{font-size:clamp(36px,5.6vw,76px)}
 #oNote{font-size:clamp(24px,3.4vw,44px);max-width:30ch;opacity:.95}
 .obtns{display:flex;gap:20px;flex-wrap:wrap;margin-top:8px}
-#oDone{background:#fff;color:#1a1a1f;border-color:#fff;font-size:clamp(32px,5vw,60px);padding:.35em 1.4em;border-radius:24px;min-height:96px;display:inline-flex;align-items:center;gap:.4em}
-#oDone svg{width:1em;height:1em}
-#oLater{background:transparent;border-color:#ffffffaa;color:#fff;font-size:clamp(20px,2.6vw,30px);border-radius:20px;min-height:80px;padding:.3em 1em}
+#over{overflow-y:auto}
+.obtns .big{background:#fff;color:#1a1a1f;border-color:#fff;font-size:clamp(28px,4.2vw,52px);padding:.3em 1.1em;border-radius:24px;min-height:96px;display:inline-flex;align-items:center;gap:.4em}
+.obtns .big.alt{background:transparent;color:#fff}
+.obtns svg.tw{width:1em;height:1em}
+.obtns .sec{background:transparent;border-color:#ffffffaa;color:#fff;font-size:clamp(20px,2.6vw,30px);border-radius:20px;min-height:80px;padding:.3em 1em}
+.omeas{display:flex;gap:14px;flex-wrap:wrap}.omeas:empty{display:none}
+.mbtn{background:#ffffff22;border-color:#ffffffcc;color:#fff;font-size:clamp(20px,2.6vw,30px);border-radius:18px;min-height:72px;padding:.3em .9em;display:inline-flex;align-items:center;gap:.4em}
+.mbtn.got{background:transparent;border-color:#ffffff66}
+.mbtn svg.tw,.ochk svg.tw{width:1em;height:1em}
+.olist{list-style:none;margin:0;padding:0;display:grid;gap:10px;max-width:900px}.olist:empty{display:none}
+.ochk{width:100%;display:flex;align-items:center;gap:.6em;text-align:start;background:#ffffff14;border-color:#ffffff88;color:#fff;font-size:clamp(24px,3.2vw,40px);border-radius:18px;min-height:80px;padding:.25em .6em}
+.ochk .box{flex:none;width:1.3em;height:1.3em;border:3px solid #fff;border-radius:.25em;display:grid;place-items:center}
+.ochk.on{background:#ffffff2a}.ochk.on .box{background:#fff;color:#22663a}
+#meas{position:fixed;inset:0;z-index:12;background:#000a;display:grid;place-items:center;padding:20px}
+#meas .mbox{background:var(--bluebg);color:#fff;border-radius:24px;padding:clamp(20px,4vw,40px);width:min(760px,100%);display:grid;gap:18px}
+#meas h2{font-size:clamp(30px,4.4vw,52px)}
+#meas label{font-size:22px;color:#fff}#meas label small{color:#ffffffcc}
+#meas input{font-size:40px;min-height:76px;background:#fff;color:#1a1a1f;border-color:#fff}
+#mErr{color:#ffd9d6;font-weight:700;font-size:20px;margin:0;min-height:1.2em}
+#toast.big{font-size:clamp(24px,3vw,36px);padding:20px 30px;border-radius:20px;top:24px;bottom:auto}
+.more summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.more[open] summary{margin-bottom:10px}
 #oMore{font-size:clamp(18px,2.2vw,26px);opacity:.85}
 @media(prefers-reduced-motion:no-preference){#over{animation:pop .35s ease-out}@keyframes pop{from{opacity:0;transform:scale(1.03)}}}
 

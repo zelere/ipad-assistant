@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -108,11 +108,16 @@
   <div id="oTime"></div>
   <div id="oTitle"></div>
   <div id="oNote"></div>
-  <div class="obtns">
-    <button id="oDone" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Kész</button>
-    <button id="oLater" type="button">Később</button>
-  </div>
+  <div id="oBody"></div>
   <div id="oMore"></div>
+</div>
+<div id="meas" hidden role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="mbox">
+    <h2 id="mTitle"></h2>
+    <div id="mFields"></div>
+    <p id="mErr" role="alert"></p>
+    <div class="obtns"><button type="button" class="big" id="mSave">Mentés</button><button type="button" class="sec" id="mCancel">Mégse</button></div>
+  </div>
 </div>
 <button id="soundhint" type="button" hidden>Koppints ide, hogy szóljon az emlékeztető hangja</button>
 
@@ -129,6 +134,7 @@
     <nav class="tabs scroll" aria-label="Részek">
       <a href="#family" data-jump="s-alerts">Riasztások</a>
       <a href="#family" data-jump="s-today">Ma</a>
+      <a href="#family" data-jump="s-meas">Mérések</a>
       <a href="#family" data-jump="s-tasks">Emlékeztetők</a>
       <a href="#family" data-jump="s-progs">Programok</a>
       <a href="#family" data-jump="s-members">Családtagok</a>
@@ -161,6 +167,12 @@
     <div class="list" id="fToday"></div>
   </section>
 
+  <section id="s-meas">
+    <h2>Mérések</h2>
+    <div class="list" id="fMeas"></div>
+    <div class="row" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ghost" id="addGlu">Vércukor beírása</button><button type="button" class="ghost" id="addBp">Vérnyomás beírása</button></div>
+  </section>
+
   <section id="s-tasks">
     <h2>Emlékeztetők</h2>
     <div class="list" id="fTasks"></div>
@@ -170,13 +182,31 @@
       <label for="f-trig">Mikor jelenjen meg<small>Mozgást a fali kijelző kamerája érzékel, ha ott be van kapcsolva.</small>
         <select id="f-trig"><option value="time">Pontos időpontban</option><option value="motion">Amikor mozgást érzékel a kijelző</option><option value="nomotion">Ha nincs mozgás: riasztás a családnak</option></select></label>
       <div class="grid" style="margin-top:14px">
-        <label for="f-title"><span id="f-title-l">Mit kell tenni</span><input id="f-title" maxlength="80" placeholder="Vedd be a kék gyógyszert"></label>
+        <label for="f-title"><span id="f-title-l">Mit kell tenni</span> <input id="f-title" maxlength="100" placeholder="Vedd be a kék gyógyszert"></label>
         <label for="f-time"><span id="f-time-l">Időpont</span><input id="f-time" type="time" value="09:00"></label>
         <label for="f-until" id="f-until-w" hidden>Eddig<small id="f-until-s"></small><input id="f-until" type="time"></label>
       </div>
       <label for="f-fb" id="f-fb-w" style="margin-top:14px" hidden>Ha eddig nem volt mozgás
         <select id="f-fb"><option value="none">Aznap kimarad</option><option value="show">Akkor is megjelenik</option><option value="alert">Riasztás a családnak</option></select></label>
       <label for="f-note" id="f-note-w" style="margin-top:14px">Kiegészítő szöveg a képernyőn<small>Nem kötelező. Legyen rövid.</small><input id="f-note" maxlength="140" placeholder="Egy pohár vízzel"></label>
+      <details id="f-more" class="more card" style="margin-top:14px">
+        <summary>Kipipálható lista, mérések és válaszgombok</summary>
+        <label for="f-meds">Gyógyszerek, soronként egy<small>A kijelzőn egyenként kipipálhatók.</small><textarea id="f-meds" rows="3" placeholder="Reggeli gyógyszerek"></textarea></label>
+        <label for="f-alertmin" id="f-alertmin-w" style="margin-top:12px">Riasztás a családnak, ha ennyi perc után sincs minden gyógyszer kipipálva<small>0 = nincs ilyen riasztás.</small><input id="f-alertmin" type="number" min="0" max="600" value="90" inputmode="numeric"></label>
+        <label for="f-items" style="margin-top:12px">Egyéb kipipálható teendők, soronként egy<textarea id="f-items" rows="2" placeholder="Reggeli"></textarea></label>
+        <div style="margin-top:12px"><span style="font-weight:700;font-size:15px">Mérés gombok a kijelzőn</span>
+          <label class="check" for="f-m-glucose"><input type="checkbox" id="f-m-glucose"> Megmértem a vércukrom</label>
+          <label class="check" for="f-m-bp"><input type="checkbox" id="f-m-bp"> Megmértem a vérnyomásom</label>
+        </div>
+        <label for="f-ans" style="margin-top:12px">Válaszgombok
+          <select id="f-ans"><option value="done">Kész / Később</option><option value="meal">Étkezés: Megyek, eszem valamit / Még nem vagyok éhes</option><option value="yesno">Kérdés: Igen / Nem</option></select></label>
+        <div class="grid" id="f-meal-w" style="margin-top:12px" hidden>
+          <label for="f-later">„Még nem vagyok éhes” után újra (perc)<input id="f-later" type="number" min="1" max="240" value="30" inputmode="numeric"></label>
+          <label for="f-fq">Visszakérdezés<input id="f-fq" maxlength="80" placeholder="Ebédeltél már?"></label>
+          <label for="f-fmin">Ennyi perc múlva kérdez vissza<input id="f-fmin" type="number" min="1" max="240" value="10" inputmode="numeric"></label>
+        </div>
+        <label for="f-notext" id="f-no-w" style="margin-top:12px" hidden>Mit írjon ki a Nem gomb után<input id="f-notext" maxlength="80" placeholder="Akkor adj neki enni!"></label>
+      </details>
       <div style="margin-top:14px"><span style="font-weight:700;font-size:15px">Napok</span>
         <div class="days" id="f-days"></div>
       </div>
@@ -246,8 +276,8 @@
 </main>
 <div id="toast" hidden role="status"></div>
 
-<script src="config.js?v=5"></script>
+<script src="config.js?v=6"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

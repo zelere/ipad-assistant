@@ -91,8 +91,10 @@ Deno.serve(async (req) => {
     if (!a) return json({ sent: 0, skipped: true });
     const { data: subs } = await admin.from("push_subs").select("endpoint,sub");
     const sent = await send(subs ?? [], {
-      title: "Nincs válasz a kijelzőn",
-      body: `${a.title} (${a.time}): ${a.count}× jelent meg, senki nem nyomta meg a Kész gombot.`,
+      title: a.kind === "nomotion" ? "Nem volt mozgás" : a.kind === "motion_missed" ? "Nem volt mozgás, az emlékeztető kimaradt" : "Nincs válasz a kijelzőn",
+      body: a.kind === "reminder" || !a.kind
+        ? `${a.title} (${a.time}): ${a.count}× jelent meg, senki nem nyomta meg a Kész gombot.`
+        : `${a.title}: a kijelző ${a.time} óta nem érzékelt mozgást.`,
       tag: a.id,
     });
     return json({ sent });

@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -83,7 +83,10 @@
     </div>
     <div class="dtools">
       <button id="fsBtn" type="button">Teljes képernyő</button>
+      <button id="motionBtn" type="button" aria-pressed="false">Mozgásérzékelés: ki</button>
       <span id="dconn">Kapcsolódás…</span>
+      <span id="dmotion"></span>
+      <video id="mvid" playsinline muted autoplay aria-hidden="true"></video>
     </div>
   </div>
   <div class="dayside">
@@ -154,6 +157,7 @@
 
   <section id="s-today">
     <h2>Ma</h2>
+    <div class="card" id="fMotion" style="margin-bottom:10px"></div>
     <div class="list" id="fToday"></div>
   </section>
 
@@ -163,21 +167,26 @@
     <form id="taskForm" class="card" style="margin-top:14px" novalidate>
       <h3 id="formTitle" style="font-size:21px;margin-bottom:12px">Új emlékeztető</h3>
       <input type="hidden" id="f-id">
-      <div class="grid">
-        <label for="f-title">Mit kell tenni<input id="f-title" maxlength="80" placeholder="Vedd be a kék gyógyszert"></label>
-        <label for="f-time">Időpont<input id="f-time" type="time" value="09:00"></label>
+      <label for="f-trig">Mikor jelenjen meg<small>Mozgást a fali kijelző kamerája érzékel, ha ott be van kapcsolva.</small>
+        <select id="f-trig"><option value="time">Pontos időpontban</option><option value="motion">Amikor mozgást érzékel a kijelző</option><option value="nomotion">Ha nincs mozgás: riasztás a családnak</option></select></label>
+      <div class="grid" style="margin-top:14px">
+        <label for="f-title"><span id="f-title-l">Mit kell tenni</span><input id="f-title" maxlength="80" placeholder="Vedd be a kék gyógyszert"></label>
+        <label for="f-time"><span id="f-time-l">Időpont</span><input id="f-time" type="time" value="09:00"></label>
+        <label for="f-until" id="f-until-w" hidden>Eddig<small id="f-until-s"></small><input id="f-until" type="time"></label>
       </div>
-      <label for="f-note" style="margin-top:14px">Kiegészítő szöveg a képernyőn<small>Nem kötelező. Legyen rövid.</small><input id="f-note" maxlength="140" placeholder="Egy pohár vízzel"></label>
+      <label for="f-fb" id="f-fb-w" style="margin-top:14px" hidden>Ha eddig nem volt mozgás
+        <select id="f-fb"><option value="none">Aznap kimarad</option><option value="show">Akkor is megjelenik</option><option value="alert">Riasztás a családnak</option></select></label>
+      <label for="f-note" id="f-note-w" style="margin-top:14px">Kiegészítő szöveg a képernyőn<small>Nem kötelező. Legyen rövid.</small><input id="f-note" maxlength="140" placeholder="Egy pohár vízzel"></label>
       <div style="margin-top:14px"><span style="font-weight:700;font-size:15px">Napok</span>
         <div class="days" id="f-days"></div>
       </div>
-      <div class="grid" style="margin-top:14px">
+      <div class="grid" id="f-repgrid" style="margin-top:14px">
         <label for="f-rep">Ismétlés (perc)<small>Ennyi percenként jelenik meg újra, amíg nincs válasz.</small><input id="f-rep" type="number" min="1" max="240" value="10" inputmode="numeric"></label>
         <label for="f-lim">Legfeljebb (alkalom)<small>Ennyiszer jelenik meg, utána riasztást kap a család.</small><input id="f-lim" type="number" min="1" max="10" value="3" inputmode="numeric"></label>
         <label for="f-pri">Fontosság<small>A magas pirosan jelenik meg és hangosabban szól.</small>
           <select id="f-pri"><option value="high">Magas</option><option value="normal" selected>Normál</option><option value="low">Alacsony</option></select></label>
       </div>
-      <label class="check" for="f-alert" style="margin-top:8px"><input type="checkbox" id="f-alert" checked> Riasztás a családtagok telefonjára, ha eléri a határt</label>
+      <label class="check" for="f-alert" id="f-alert-w" style="margin-top:8px"><input type="checkbox" id="f-alert" checked> Riasztás a családtagok telefonjára, ha eléri a határt</label>
       <label class="check" for="f-active"><input type="checkbox" id="f-active" checked> Aktív</label>
       <p class="note" id="f-explain"></p>
       <p id="ferr" role="alert"></p>
@@ -231,13 +240,14 @@
       <li>Az iPaden nyisd meg ezt az oldalt a Safariban, koppints a Megosztás gombra, majd a <b>Főképernyőhöz adás</b> lehetőségre. Ezután mindig a főképernyőn lévő ikonról indítsd: így teljes képernyőn fut.</li>
       <li>Lépj be a tablet saját e-mail címével, és válaszd a <b>Fali kijelző</b> nézetet. A tablet legyen töltőn, a Beállításokban kapcsold ki az automatikus zárolást, és a némító kapcsoló ne legyen bekapcsolva.</li>
       <li>A családtagok e-mail címét vedd fel a <b>Családtagok</b> részben. Ők a telefonjukon lépnek be, és az <b>Értesítések bekapcsolása</b> gombbal kérnek riasztást. iPhone-on ehhez előbb ezt az oldalt is a Főképernyőhöz kell adni.</li>
+      <li>Mozgásérzékeléshez a fali kijelzőn koppints a <b>Mozgásérzékelés</b> gombra, és engedélyezd a kamerát. 30 másodpercig látszik a kamera képe, hogy be tudd állítani, mit lásson. A kép nem hagyja el a tabletet, csak a mozgás időpontja kerül mentésre.</li>
     </ol>
   </details>
 </main>
 <div id="toast" hidden role="status"></div>
 
-<script src="config.js?v=4"></script>
+<script src="config.js?v=5"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

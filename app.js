@@ -407,10 +407,15 @@ $('#loginForm').addEventListener('submit',async e=>{
 });
 $('#codeForm').addEventListener('submit',async e=>{
   e.preventDefault();
-  const token=$('#l-code').value.replace(/\s/g,'');
-  if(!token){$('#l-msg').textContent='Írd be a kódot.';return}
+  const raw=$('#l-code').value.trim();
+  if(!raw){$('#l-msg').textContent='Írd be a kódot.';return}
   $('#l-msg').textContent='Ellenőrzés…';
-  const {error}=await sb.auth.verifyOtp({email:loginEmail,token,type:'email'});
+  // A levélben lévő link is beilleszthető: abból a token_hash-t használjuk, így nem kell a linket megnyitni.
+  let hash=null,ltype='magiclink';
+  if(/token=/.test(raw)){try{const u=new URL(raw.replace(/&amp;/g,'&'));hash=u.searchParams.get('token');ltype=u.searchParams.get('type')||ltype}catch{}}
+  const {error}=hash
+    ?await sb.auth.verifyOtp({token_hash:hash,type:ltype==='signup'?'signup':ltype==='recovery'?'recovery':'magiclink'})
+    :await sb.auth.verifyOtp({email:loginEmail,token:raw.replace(/\s/g,''),type:'email'});
   if(error){$('#l-msg').textContent='Hibás vagy lejárt kód. Kérj újat.';console.warn(error);return}
   $('#l-msg').textContent='';
 });

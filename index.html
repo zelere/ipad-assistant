@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Otthoni emlékeztetők</title>
+<meta name="description" content="Otthoni emlékeztetők: fali kijelző a tabletre és családi oldal a telefonokra.">
+<meta name="theme-color" content="#1f3c94">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Emlékeztetők">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="loading" data-view="loading"><p style="font-size:22px">Betöltés…</p></main>
+
+<!-- Belépés -->
+<main id="login" data-view="login" hidden>
+  <div class="wrap">
+    <h1>Otthoni emlékeztetők</h1>
+    <p>Lépj be az e-mail címeddel. Küldünk egy kódot, azt kell beírnod.</p>
+    <form id="loginForm" novalidate>
+      <label for="l-email">E-mail cím<input id="l-email" type="email" autocomplete="email" inputmode="email"></label>
+      <button type="submit">Kód küldése</button>
+    </form>
+    <form id="codeForm" novalidate hidden>
+      <label for="l-code">A levélben kapott kód<input id="l-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label>
+      <button type="submit">Belépés</button>
+      <button type="button" id="l-back" class="ghost">Másik e-mail cím</button>
+    </form>
+    <p id="l-msg" role="status"></p>
+  </div>
+</main>
+
+<main id="denied" data-view="denied" hidden>
+  <div class="wrap">
+    <h1>Még nem vagy a családtagok között</h1>
+    <p id="deniedText"></p>
+    <p>Kérj meg egy családtagot, hogy vegye fel ezt a címet a Családi oldal „Családtagok” részében, aztán töltsd újra az oldalt.</p>
+    <button type="button" id="deniedOut">Kijelentkezés</button>
+  </div>
+</main>
+
+<!-- Kezdőlap -->
+<main id="home" data-view="home" hidden>
+  <div class="wrap">
+    <h1>Otthoni emlékeztetők</h1>
+    <p>Egy oldal, két nézet. A fali kijelző az otthoni tabletre kerül. A családtagok a telefonjukon a családi oldalt nyitják meg: ott állítják be az emlékeztetőket, és ott kapják a riasztásokat.</p>
+    <div class="pick">
+      <a href="#display">
+        <svg viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="9" width="48" height="34" rx="5" fill="#1f3c94"/><rect x="9" y="14" width="18" height="24" rx="2" fill="#f2b705"/><rect x="31" y="15" width="16" height="4" rx="2" fill="#fff"/><rect x="31" y="23" width="16" height="4" rx="2" fill="#fff"/><rect x="31" y="31" width="11" height="4" rx="2" fill="#fff"/><rect x="22" y="45" width="12" height="4" rx="2" fill="#1f3c94"/></svg>
+        <b>Fali kijelző</b>A tabletre: pontos idő, a nap programjai és teljes képernyős emlékeztetők.
+      </a>
+      <a href="#family">
+        <svg viewBox="0 0 56 56" aria-hidden="true"><rect x="16" y="4" width="24" height="48" rx="5" fill="#1f3c94"/><rect x="20" y="10" width="16" height="30" rx="2" fill="#fff"/><circle cx="28" cy="46" r="2.4" fill="#fff"/><circle cx="40" cy="12" r="8" fill="#b3261e"/><rect x="39" y="7" width="2" height="6" rx="1" fill="#fff"/><circle cx="40" cy="16" r="1.2" fill="#fff"/></svg>
+        <b>Családi oldal</b>Telefonra: emlékeztetők és programok beállítása, riasztások.
+      </a>
+    </div>
+  </div>
+</main>
+
+<!-- Fali kijelző -->
+<main id="display" data-view="display" hidden>
+  <div class="clockside">
+    <div>
+      <div id="clock">--:--</div>
+      <div id="dayname"></div>
+      <div id="datestr"></div>
+    </div>
+    <div class="dtools">
+      <button id="fsBtn" type="button">Teljes képernyő</button>
+      <span id="dconn">Kapcsolódás…</span>
+    </div>
+  </div>
+  <div class="dayside">
+    <div>
+      <h2>Mai program</h2>
+      <ul class="rows" id="dProg"></ul>
+    </div>
+    <div>
+      <h2>Mai emlékeztetők</h2>
+      <ul class="rows" id="dRem"></ul>
+    </div>
+    <div id="dTomorrowWrap" hidden>
+      <h2>Holnap</h2>
+      <ul class="rows" id="dTom"></ul>
+    </div>
+  </div>
+</main>
+<div id="over" hidden role="alertdialog" aria-labelledby="oTitle" aria-describedby="oNote">
+  <div id="oTime"></div>
+  <div id="oTitle"></div>
+  <div id="oNote"></div>
+  <div class="obtns">
+    <button id="oDone" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Kész</button>
+    <button id="oLater" type="button">Később</button>
+  </div>
+  <div id="oMore"></div>
+</div>
+<button id="soundhint" type="button" hidden>Koppints ide, hogy szóljon az emlékeztető hangja</button>
+
+<!-- Családi oldal -->
+<main id="family" data-view="family" hidden>
+  <div id="alarm" hidden role="alert">
+    <b id="alarmText"></b>
+    <button id="alarmAck" type="button">Intézem</button>
+    <button id="alarmMute" type="button">Némítás</button>
+  </div>
+  <header class="ftop">
+    <h1>Családi oldal</h1>
+    <p id="fconn">Kapcsolódás…</p>
+    <nav class="tabs scroll" aria-label="Részek">
+      <a href="#family" data-jump="s-alerts">Riasztások</a>
+      <a href="#family" data-jump="s-today">Ma</a>
+      <a href="#family" data-jump="s-tasks">Emlékeztetők</a>
+      <a href="#family" data-jump="s-progs">Programok</a>
+      <a href="#family" data-jump="s-members">Családtagok</a>
+      <a href="#display">Fali kijelző</a>
+    </nav>
+  </header>
+  <div id="notice"></div>
+
+  <section id="s-alerts">
+    <h2>Riasztások</h2>
+    <div class="card">
+      <div class="grid">
+        <label for="myName">A neved<small>Ez látszik, amikor válaszolsz egy riasztásra.</small><input id="myName" autocomplete="given-name"></label>
+        <div>
+          <label>Értesítés ezen a telefonon<small id="pushState">Kapcsold be, hogy akkor is szóljon a telefon, ha ez az oldal nincs nyitva.</small></label>
+          <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">
+            <button id="pushBtn" type="button">Értesítések bekapcsolása</button>
+            <button id="pushTest" type="button" class="ghost" hidden>Próbaértesítés</button>
+            <button id="testSound" type="button" class="ghost">Hang kipróbálása</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="list" id="fAlerts" style="margin-top:12px"></div>
+  </section>
+
+  <section id="s-today">
+    <h2>Ma</h2>
+    <div class="list" id="fToday"></div>
+  </section>
+
+  <section id="s-tasks">
+    <h2>Emlékeztetők</h2>
+    <div class="list" id="fTasks"></div>
+    <form id="taskForm" class="card" style="margin-top:14px" novalidate>
+      <h3 id="formTitle" style="font-size:21px;margin-bottom:12px">Új emlékeztető</h3>
+      <input type="hidden" id="f-id">
+      <div class="grid">
+        <label for="f-title">Mit kell tenni<input id="f-title" maxlength="80" placeholder="Vedd be a kék gyógyszert"></label>
+        <label for="f-time">Időpont<input id="f-time" type="time" value="09:00"></label>
+      </div>
+      <label for="f-note" style="margin-top:14px">Kiegészítő szöveg a képernyőn<small>Nem kötelező. Legyen rövid.</small><input id="f-note" maxlength="140" placeholder="Egy pohár vízzel"></label>
+      <div style="margin-top:14px"><span style="font-weight:700;font-size:15px">Napok</span>
+        <div class="days" id="f-days"></div>
+      </div>
+      <div class="grid" style="margin-top:14px">
+        <label for="f-rep">Ismétlés (perc)<small>Ennyi percenként jelenik meg újra, amíg nincs válasz.</small><input id="f-rep" type="number" min="1" max="240" value="10" inputmode="numeric"></label>
+        <label for="f-lim">Legfeljebb (alkalom)<small>Ennyiszer jelenik meg, utána riasztást kap a család.</small><input id="f-lim" type="number" min="1" max="10" value="3" inputmode="numeric"></label>
+        <label for="f-pri">Fontosság<small>A magas pirosan jelenik meg és hangosabban szól.</small>
+          <select id="f-pri"><option value="high">Magas</option><option value="normal" selected>Normál</option><option value="low">Alacsony</option></select></label>
+      </div>
+      <label class="check" for="f-alert" style="margin-top:8px"><input type="checkbox" id="f-alert" checked> Riasztás a családtagok telefonjára, ha eléri a határt</label>
+      <label class="check" for="f-active"><input type="checkbox" id="f-active" checked> Aktív</label>
+      <p class="note" id="f-explain"></p>
+      <p id="ferr" role="alert"></p>
+      <div class="row">
+        <button type="submit" id="f-save">Emlékeztető mentése</button>
+        <button type="button" id="f-cancel" class="ghost" hidden>Mégse</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="s-progs">
+    <h2>Programok</h2>
+    <p class="note" style="margin-top:-6px">Látogatások, orvosi időpontok, kirándulások. A kijelző a mai és a holnapi programokat mutatja.</p>
+    <div class="list" id="fProgs"></div>
+    <form id="progForm" class="card" style="margin-top:14px" novalidate>
+      <h3 style="font-size:21px;margin-bottom:12px">Program hozzáadása</h3>
+      <div class="grid">
+        <label for="p-date">Dátum<input id="p-date" type="date"></label>
+        <label for="p-time">Időpont<small>Egész napos programnál hagyd üresen.</small><input id="p-time" type="time"></label>
+      </div>
+      <label for="p-title" style="margin-top:14px">Mi lesz<input id="p-title" maxlength="80" placeholder="Anna jön látogatóba"></label>
+      <label for="p-note" style="margin-top:14px">Részletek<small>Nem kötelező.</small><input id="p-note" maxlength="140" placeholder="Ebédet hoz"></label>
+      <p id="perr" role="alert"></p>
+      <div class="row"><button type="submit">Program hozzáadása</button></div>
+    </form>
+  </section>
+
+  <section id="s-members">
+    <h2>Családtagok</h2>
+    <p class="note" style="margin-top:-6px">Csak ezekkel az e-mail címekkel lehet belépni. A tabletnek is kell egy cím, amellyel be van jelentkezve.</p>
+    <div class="list" id="fMembers"></div>
+    <form id="memForm" class="card" style="margin-top:14px" novalidate>
+      <label for="m-email">Új e-mail cím<input id="m-email" type="email" inputmode="email" autocomplete="off"></label>
+      <p id="merr" role="alert"></p>
+      <div class="row"><button type="submit">Hozzáadás</button></div>
+    </form>
+    <p style="margin-top:14px"><span class="note" id="meText"></span><br><button type="button" id="logout" class="ghost" style="margin-top:8px">Kijelentkezés</button></p>
+  </section>
+
+  <details class="setup card">
+    <summary>Hogyan állítsd be</summary>
+    <ol>
+      <li>Az iPaden nyisd meg ezt az oldalt a Safariban, koppints a Megosztás gombra, majd a <b>Főképernyőhöz adás</b> lehetőségre. Ezután mindig a főképernyőn lévő ikonról indítsd: így teljes képernyőn fut.</li>
+      <li>Lépj be a tablet saját e-mail címével, és válaszd a <b>Fali kijelző</b> nézetet. A tablet legyen töltőn, a Beállításokban kapcsold ki az automatikus zárolást, és a némító kapcsoló ne legyen bekapcsolva.</li>
+      <li>A családtagok e-mail címét vedd fel a <b>Családtagok</b> részben. Ők a telefonjukon lépnek be, és az <b>Értesítések bekapcsolása</b> gombbal kérnek riasztást. iPhone-on ehhez előbb ezt az oldalt is a Főképernyőhöz kell adni.</li>
+    </ol>
+  </details>
+</main>
+<div id="toast" hidden role="status"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

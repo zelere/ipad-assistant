@@ -1,0 +1,461 @@
+// Otthoni emlékeztetők: fali kijelző (tablet) és családi oldal (telefon), Supabase adattárral.
+{
+const C=window.OTTHON_CONFIG||{};
+const LOC='hu-HU';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const parseYmd=s=>{const [y,m,d]=String(s).split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
+const toMin=t=>{const [h,m]=String(t||'').split(':').map(Number);return (h||0)*60+(m||0)};
+const fmtT=t=>{if(!t)return '';const [h,m]=String(t).split(':').map(Number);return `${h||0}:${pad(m||0)}`};
+const fmtIso=iso=>{if(!iso)return '';const d=new Date(iso);return `${d.getHours()}:${pad(d.getMinutes())}`};
+const fmtDay=s=>parseYmd(s).toLocaleDateString(LOC,{month:'long',day:'numeric',weekday:'long'});
+const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+const PRI={high:3,normal:2,low:1};
+const PRINAME={high:'Magas',normal:'Normál',low:'Alacsony'};
+const DAYS=['V','H','K','Sze','Cs','P','Szo'];
+const TICK='<svg class="tick" viewBox="0 0 24 24" aria-label="kész"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+
+const S={auth:'loading',me:'',tasks:new Map(),tasksReady:false,logs:new Map(),logsReady:false,day:null,programs:[],alerts:[],members:[],conn:'connecting'};
+const hidden=new Map(); // feladat-azonosító -> eddig (ms) rejti el a „Később” ezen a kijelzőn
+let sb=null;
+const view=()=>{
+  if(S.auth!=='in')return S.auth;
+  const v=location.hash.slice(1);return ['display','family'].includes(v)?v:'home';
+};
+const isDisplay=()=>view()==='display';
+
+function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,5000)}
+
+/* ---------- emlékeztető segédek ---------- */
+const repMs=t=>Math.min(240,Math.max(1,Math.round(+t.repeat_min||10)))*60000;
+const lim=t=>Math.min(10,Math.max(1,Math.round(+t.lim||3)));
+const onDay=(t,d)=>t.active!==false&&t.title&&t.time&&Array.isArray(t.days)&&t.days.includes(d.getDay());
+const todaysTasks=()=>{const d=new Date();return [...S.tasks].filter(([,t])=>onDay(t,d)).sort((a,b)=>toMin(a[1].time)-toMin(b[1].time))};
+function status(id,t){
+  const lg=S.logs.get(id);
+  if(lg?.done) return {k:'done',txt:'Kész'+(lg.done_at?` (${fmtIso(lg.done_at)})`:''),by:lg.done_by};
+  if(lg?.alerted) return {k:'missed',txt:`${lg.count}× megjelent, nem jött válasz`};
+  if(lg) return {k:'showing',txt:`Most a képernyőn (${lg.count}/${lim(t)}. alkalom)`};
+  return {k:'up',txt:'Még nem esedékes'};
+}
+
+/* ---------- hang ---------- */
+let ac=null;
+function audio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state!=='running')ac.resume().catch(()=>{})}catch{ac=null}return ac}
+const soundOn=()=>!!ac&&ac.state==='running';
+function chime(n=2,vol=.35){
+  const a=audio();
+  if(!a||a.state!=='running'){$('#soundhint').hidden=!isDisplay();return false}
+  const t0=a.currentTime+.05;
+  for(let i=0;i<n;i++)for(const [f,dt] of [[880,0],[660,.22]]){
+    const o=a.createOscillator(),g=a.createGain();
+    o.type='sine';o.frequency.value=f;
+    const s=t0+i*.7+dt;
+    g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(vol,s+.02);g.gain.exponentialRampToValueAtTime(.001,s+.6);
+    o.connect(g).connect(a.destination);o.start(s);o.stop(s+.65);
+  }
+  return true;
+}
+const ring=t=>chime(t.priority==='high'?4:t.priority==='low'?1:2,t.priority==='high'?.6:t.priority==='low'?.2:.4);
+addEventListener('pointerdown',()=>{audio();setTimeout(()=>{if(soundOn())$('#soundhint').hidden=true},150)},true);
+$('#soundhint').addEventListener('click',()=>{audio();setTimeout(()=>{if(soundOn()){$('#soundhint').hidden=true;chime(1,.2)}},150)});
+
+/* ---------- adatok ---------- */
+const ok=async p=>{const {data,error}=await p;if(error)throw error;return data};
+async function write(fn){
+  try{await fn();return true}
+  catch(e){
+    console.warn(e);
+    if(e?.code==='42501'||/row-level security/i.test(e?.message||''))toast('Nincs jogosultságod módosítani. Lehet, hogy kikerültél a családtagok közül.');
+    else toast('Nem sikerült menteni. Ellenőrizd az internetkapcsolatot.');
+    return false;
+  }
+}
+function setConn(c){
+  S.conn=c;
+  const txt={connecting:'Kapcsolódás…',ok:'Naprakész',slow:'Nincs kapcsolat a szerverrel. Ellenőrizd az internetet.'}[c];
+  $('#dconn').textContent=txt;
+  $('#fconn').textContent=c==='ok'?'Az itt végzett módosítások azonnal megjelennek a fali kijelzőn.':txt;
+}
+const sortP=p=>p.sort((a,b)=>String(a.date).localeCompare(String(b.date))||toMin(a.time)-toMin(b.time));
+const loaders={
+  async tasks(){S.tasks=new Map((await ok(sb.from('tasks').select('*'))).map(r=>[r.id,r]));S.tasksReady=true},
+  async day(){
+    const d=ymd(new Date());
+    const [l,p]=await Promise.all([ok(sb.from('logs').select('*').eq('date',d)),ok(sb.from('programs').select('*').gte('date',d).order('date').limit(300))]);
+    S.day=d;S.logs=new Map(l.map(r=>[r.task_id,r]));S.logsReady=true;S.programs=sortP(p);
+  },
+  async alerts(){S.alerts=await ok(sb.from('alerts').select('*').order('at',{ascending:false}).limit(30))},
+  async members(){S.members=(await ok(sb.from('members').select('email').order('added_at'))).map(r=>r.email)},
+};
+const tableLoader={tasks:'tasks',logs:'day',programs:'day',alerts:'alerts',members:'members'};
+const pending=new Set();let flushT=null;
+function reload(...names){for(const n of names)pending.add(n);clearTimeout(flushT);flushT=setTimeout(flush,200)}
+async function flush(){
+  const names=[...pending];pending.clear();
+  try{await Promise.all(names.map(n=>loaders[n]()));setConn('ok')}
+  catch(e){console.warn(e);setConn('slow')}
+  render();
+  if(names.includes('alerts'))onAlerts();
+  tick();
+}
+const reloadAll=()=>reload('tasks','day','alerts','members');
+function listen(){
+  sb.channel('otthon')
+    .on('postgres_changes',{event:'*',schema:'public'},p=>{const n=tableLoader[p.table];if(n)reload(n)})
+    .subscribe(st=>{if(st==='SUBSCRIBED')reloadAll();else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT')setConn('slow')});
+  setInterval(reloadAll,60000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)reloadAll()});
+}
+
+/* ---------- a kijelző emlékeztető-motorja ---------- */
+let busy=false,pruned=false;
+async function tick(){
+  if(!isDisplay()||!sb||busy)return;
+  const now=new Date();
+  if(ymd(now)!==S.day){S.logsReady=false;reload('day');return}
+  if(!S.tasksReady||!S.logsReady)return;
+  busy=true;
+  try{
+    const nowMin=now.getHours()*60+now.getMinutes(),iso=now.toISOString();
+    for(const [id,t] of todaysTasks()){
+      if(toMin(t.time)>nowMin)continue;
+      const lg=S.logs.get(id),logId=`${S.day}_${id}`;
+      if(!lg){
+        const row={id:logId,date:S.day,task_id:id,title:t.title,time:t.time,count:1,first_at:iso,last_at:iso,done:false,alerted:false};
+        S.logs.set(id,row);hidden.delete(id);ring(t);
+        await write(()=>ok(sb.from('logs').upsert(row,{onConflict:'id',ignoreDuplicates:true})));continue;
+      }
+      if(lg.done||lg.alerted)continue;
+      if(now-new Date(lg.last_at)<repMs(t))continue;
+      if(lg.count<lim(t)){
+        const upd={count:lg.count+1,last_at:iso};
+        S.logs.set(id,{...lg,...upd});hidden.delete(id);ring(t);
+        await write(()=>ok(sb.from('logs').update(upd).eq('id',logId)));
+      }else{
+        S.logs.set(id,{...lg,alerted:true});
+        await write(()=>ok(sb.from('logs').update({alerted:true}).eq('id',logId)));
+        if(t.alert_family!==false){
+          const saved=await write(()=>ok(sb.from('alerts').upsert({id:logId,date:S.day,task_id:id,title:t.title,time:t.time,priority:t.priority||'normal',count:lg.count,at:iso},{onConflict:'id',ignoreDuplicates:true})));
+          if(saved)sb.functions.invoke('notify',{body:{action:'alert',id:logId}}).then(r=>{if(r.error)console.warn(r.error)});
+        }
+      }
+    }
+    if(!pruned){pruned=true;prune()}
+  }finally{busy=false;renderOverlay()}
+}
+async function prune(){
+  const cut=ymd(addDays(new Date(),-14));
+  for(const t of ['logs','alerts','programs']){try{await ok(sb.from(t).delete().lt('date',cut))}catch(e){console.warn(e)}}
+}
+async function markDone(id,by){
+  const t=S.tasks.get(id);if(!t||!sb)return;
+  const lg=S.logs.get(id),iso=new Date().toISOString(),logId=`${S.day}_${id}`;
+  const row={...(lg||{id:logId,date:S.day,task_id:id,title:t.title,time:t.time,count:0,alerted:false}),done:true,done_at:iso,done_by:by};
+  S.logs.set(id,row);render();renderOverlay();
+  await write(()=>ok(sb.from('logs').upsert(row)));
+  if(lg?.alerted)try{await ok(sb.from('alerts').update({resolved:true,resolved_at:iso,resolved_by:by}).eq('id',logId))}catch(e){console.warn(e)}
+}
+
+/* ---------- a kijelző rajzolása ---------- */
+let curOver=null;
+function dueList(){
+  const now=Date.now();
+  return todaysTasks().filter(([id])=>{const lg=S.logs.get(id);return lg&&!lg.done&&!((hidden.get(id)||0)>now)})
+    .sort((a,b)=>(PRI[b[1].priority]||2)-(PRI[a[1].priority]||2)||toMin(a[1].time)-toMin(b[1].time));
+}
+function renderOverlay(){
+  const o=$('#over');
+  if(!isDisplay()){o.hidden=true;return}
+  const due=dueList();
+  if(!due.length){o.hidden=true;curOver=null;return}
+  const [id,t]=due[0];curOver=id;
+  o.className=t.priority==='high'?'high':t.priority==='low'?'low':'';
+  $('#oTime').textContent=fmtT(t.time);
+  $('#oTitle').textContent=t.title;
+  $('#oNote').textContent=t.note||'';
+  $('#oMore').textContent=due.length>1?`Utána még ${due.length-1} emlékeztető következik`:'';
+  const wasHidden=o.hidden;o.hidden=false;
+  if(wasHidden)$('#oDone').focus({preventScroll:true});
+}
+$('#oDone').addEventListener('click',()=>{if(curOver)markDone(curOver,'A kijelzőn')});
+$('#oLater').addEventListener('click',()=>{
+  const id=curOver,t=S.tasks.get(id),lg=S.logs.get(id);if(!id||!t)return;
+  const base=lg?.alerted?Date.now():new Date(lg?.last_at||Date.now()).getTime();
+  hidden.set(id,Math.max(Date.now()+60000,base+repMs(t)));renderOverlay();
+});
+function renderDisplay(){
+  const now=new Date(),today=ymd(now),tom=ymd(addDays(now,1));
+  const prow=p=>`<li><span class="t">${p.time?esc(fmtT(p.time)):'Egész nap'}</span><span class="what">${esc(p.title)}${p.note?`<br><span class="s">${esc(p.note)}</span>`:''}</span><span></span></li>`;
+  const tp=S.programs.filter(p=>p.date===today),tm=S.programs.filter(p=>p.date===tom);
+  $('#dProg').innerHTML=tp.length?tp.map(prow).join(''):'<li class="empty" style="display:block">Mára nincs program.</li>';
+  $('#dTomorrowWrap').hidden=!tm.length;
+  $('#dTom').innerHTML=tm.map(prow).join('');
+  const tt=todaysTasks();
+  $('#dRem').innerHTML=tt.length?tt.map(([id,t])=>{const st=status(id,t);return `<li class="${st.k==='done'?'done':st.k==='showing'?'now':''}"><span class="t">${esc(fmtT(t.time))}</span><span class="what">${esc(t.title)}</span>${st.k==='done'?TICK:'<span></span>'}</li>`}).join(''):'<li class="empty" style="display:block">Mára nincs emlékeztető.</li>';
+}
+function clock(){
+  const d=new Date();
+  $('#clock').textContent=`${d.getHours()}:${pad(d.getMinutes())}`;
+  $('#dayname').textContent=cap(d.toLocaleDateString(LOC,{weekday:'long'}));
+  $('#datestr').textContent=d.toLocaleDateString(LOC,{year:'numeric',month:'long',day:'numeric'});
+}
+if(standalone)$('#fsBtn').hidden=true;
+$('#fsBtn').addEventListener('click',async()=>{
+  audio();const el=document.documentElement;
+  try{
+    if(document.fullscreenElement||document.webkitFullscreenElement)await (document.exitFullscreen||document.webkitExitFullscreen).call(document);
+    else await (el.requestFullscreen||el.webkitRequestFullscreen).call(el);
+  }catch{toast(isIOS?'iPaden add hozzá az oldalt a Főképernyőhöz, és onnan indítsd: így teljes képernyőn fut.':'Itt nem engedélyezett a teljes képernyő.')}
+});
+let wake=null;
+async function keepAwake(){try{if(isDisplay()&&!wake&&navigator.wakeLock){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>wake=null)}}catch{}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){keepAwake();tick()}});
+
+/* ---------- a családi oldal rajzolása ---------- */
+function renderFamily(){
+  const al=S.alerts.slice(0,12);
+  $('#fAlerts').innerHTML=al.length?al.map(a=>{
+    const open=!a.ack&&!a.resolved;
+    const sub=a.resolved?`Végül elkészült (${esc(fmtIso(a.resolved_at))})`+(a.resolved_by?`, ${esc(a.resolved_by)}`:''):a.ack?`${esc(a.ack_by||'Valaki')} intézi (${esc(fmtIso(a.ack_at))} óta)`:'Még senki nem válaszolt';
+    return `<div class="card item alert ${open?'':'ok'}"><div><h3>${esc(a.title)}: nincs válasz</h3><div class="meta">${esc(fmtDay(a.date))} · emlékeztető: ${esc(fmtT(a.time))} · ${esc(a.count)}× jelent meg · riasztás: ${esc(fmtIso(a.at))}</div><div class="meta"><b>${sub}</b></div></div><div class="btns">${open?`<button type="button" data-ack="${esc(a.id)}">Intézem</button>`:''}</div></div>`;
+  }).join(''):'<p class="note">Nincs riasztás. Ha egy emlékeztetőre a határig nem jön válasz, itt jelenik meg.</p>';
+
+  const tt=todaysTasks();
+  $('#fToday').innerHTML=tt.length?tt.map(([id,t])=>{const st=status(id,t);return `<div class="card item"><div><h3>${esc(fmtT(t.time))} · ${esc(t.title)}</h3><div class="meta st-${st.k}"><b>${esc(st.txt)}</b>${st.by?` · ${esc(st.by)}`:''}</div></div><div class="btns">${st.k!=='done'?`<button type="button" class="ghost" data-done="${esc(id)}">Késznek jelölöm</button>`:''}</div></div>`}).join(''):'<p class="note">Mára nincs beállított emlékeztető.</p>';
+
+  const all=[...S.tasks].sort((a,b)=>toMin(a[1].time)-toMin(b[1].time));
+  $('#fTasks').innerHTML=all.length?all.map(([id,t])=>{
+    const days=Array.isArray(t.days)?(t.days.length===7?'Minden nap':[1,2,3,4,5,6,0].filter(d=>t.days.includes(d)).map(d=>DAYS[d]).join(', ')):'';
+    const p=PRI[t.priority]?t.priority:'normal';
+    return `<div class="card item"><div><h3>${esc(fmtT(t.time))} · ${esc(t.title)} <span class="chip ${p}">${PRINAME[p]}</span>${t.active===false?' <span class="chip low">Szüneteltetve</span>':''}</h3><div class="meta">${esc(days)} · ${esc(repMs(t)/60000)} percenként, legfeljebb ${esc(lim(t))}×${t.alert_family===false?' · riasztás nélkül':' · utána riasztás a családnak'}</div>${t.note?`<div class="meta">${esc(t.note)}</div>`:''}</div><div class="btns"><button type="button" class="ghost" data-edit="${esc(id)}">Szerkesztés</button><button type="button" class="danger" data-del="${esc(id)}">Törlés</button></div></div>`;
+  }).join(''):'<p class="note">Még nincs emlékeztető. Az elsőt lent veheted fel.</p>';
+
+  $('#fProgs').innerHTML=S.programs.length?S.programs.slice(0,40).map(p=>`<div class="card item"><div><h3>${esc(p.title)}</h3><div class="meta">${esc(fmtDay(p.date))}${p.time?', '+esc(fmtT(p.time)):', egész nap'}</div>${p.note?`<div class="meta">${esc(p.note)}</div>`:''}</div><div class="btns"><button type="button" class="danger" data-pdel="${esc(p.id)}">Törlés</button></div></div>`).join(''):'<p class="note">Nincs tervezett program.</p>';
+
+  $('#fMembers').innerHTML=S.members.map(e=>`<div class="card item"><div><h3 style="overflow-wrap:anywhere">${esc(e)}</h3>${e===S.me?'<div class="meta">Te</div>':''}</div><div class="btns">${e!==S.me?`<button type="button" class="danger" data-mdel="${esc(e)}">Törlés</button>`:''}</div></div>`).join('');
+  $('#meText').textContent=S.me?`Belépve: ${S.me}`:'';
+}
+
+/* családi műveletek */
+const delArm=new Map();
+function armed(key,btn){
+  if(delArm.get(key)>Date.now())return true;
+  delArm.set(key,Date.now()+4000);btn.textContent='Koppints újra a törléshez';
+  setTimeout(()=>{if(btn.isConnected)btn.textContent='Törlés'},4000);return false;
+}
+$('#family').addEventListener('click',async e=>{
+  const b=e.target.closest('button,a[data-jump]');if(!b)return;
+  if(b.dataset.jump){e.preventDefault();document.getElementById(b.dataset.jump).scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});return}
+  const d=b.dataset;
+  if(d.ack)ack(d.ack);
+  else if(d.done)markDone(d.done,'Jelölte: '+(myName()||'család'));
+  else if(d.edit)editTask(d.edit);
+  else if(d.del&&armed('t'+d.del,b)){S.tasks.delete(d.del);render();await write(()=>ok(sb.from('tasks').delete().eq('id',d.del)))}
+  else if(d.pdel&&armed('p'+d.pdel,b)){S.programs=S.programs.filter(p=>p.id!==d.pdel);render();await write(()=>ok(sb.from('programs').delete().eq('id',d.pdel)))}
+  else if(d.mdel&&armed('m'+d.mdel,b)){S.members=S.members.filter(m=>m!==d.mdel);render();await write(()=>ok(sb.from('members').delete().eq('email',d.mdel)))}
+});
+const myName=()=>$('#myName').value.trim();
+$('#myName').value=store.get('fam-name')||'';
+$('#myName').addEventListener('change',()=>store.set('fam-name',myName()));
+async function ack(id){
+  silence();
+  const iso=new Date().toISOString(),who=myName()||S.me||'Valaki';
+  S.alerts=S.alerts.map(a=>a.id===id?{...a,ack:true,ack_by:who,ack_at:iso}:a);render();
+  await write(()=>ok(sb.from('alerts').update({ack:true,ack_by:who,ack_at:iso}).eq('id',id)));
+}
+
+/* emlékeztető űrlap */
+$('#f-days').innerHTML=[1,2,3,4,5,6,0].map(d=>`<label for="f-d${d}"><input type="checkbox" id="f-d${d}" checked> ${DAYS[d]}</label>`).join('');
+function explain(){
+  const r=Math.max(1,+$('#f-rep').value||10),l=Math.min(10,Math.max(1,+$('#f-lim').value||3)),t=$('#f-time').value||'09:00';
+  const base=toMin(t),at=m=>{const x=(base+m)%1440;return `${Math.floor(x/60)}:${pad(x%60)}`};
+  const shows=[...Array(l)].map((_,i)=>at(i*r));
+  $('#f-explain').textContent=`Ha senki nem nyomja meg a Kész gombot, az emlékeztető ekkor jelenik meg: ${shows.join(', ')}`+($('#f-alert').checked?`. ${at(l*r)}-kor riasztást kapnak a családtagok telefonjai.`:'.');
+}
+for(const id of ['f-rep','f-lim','f-time','f-alert'])$('#'+id).addEventListener('input',explain);
+function resetForm(){$('#taskForm').reset();$('#f-id').value='';$('#formTitle').textContent='Új emlékeztető';$('#f-cancel').hidden=true;$('#ferr').textContent='';explain()}
+function editTask(id){
+  const t=S.tasks.get(id);if(!t)return;
+  $('#f-id').value=id;$('#f-title').value=t.title||'';$('#f-time').value=t.time||'09:00';$('#f-note').value=t.note||'';
+  for(let d=0;d<7;d++)$('#f-d'+d).checked=(t.days||[]).includes(d);
+  $('#f-rep').value=repMs(t)/60000;$('#f-lim').value=lim(t);$('#f-pri').value=PRI[t.priority]?t.priority:'normal';
+  $('#f-alert').checked=t.alert_family!==false;$('#f-active').checked=t.active!==false;
+  $('#formTitle').textContent='Emlékeztető szerkesztése';$('#f-cancel').hidden=false;explain();
+  $('#taskForm').scrollIntoView({block:'start'});$('#f-title').focus({preventScroll:true});
+}
+$('#f-cancel').addEventListener('click',resetForm);
+$('#taskForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const days=[0,1,2,3,4,5,6].filter(d=>$('#f-d'+d).checked);
+  const id=$('#f-id').value||('t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+  const row={id,title:$('#f-title').value.trim(),time:$('#f-time').value,note:$('#f-note').value.trim(),days,
+    repeat_min:Math.min(240,Math.max(1,Math.round(+$('#f-rep').value||10))),lim:Math.min(10,Math.max(1,Math.round(+$('#f-lim').value||3))),
+    priority:$('#f-pri').value,alert_family:$('#f-alert').checked,active:$('#f-active').checked,updated_at:new Date().toISOString()};
+  const err=!row.title?'Írd be, mire emlékeztessen.':!row.time?'Válassz időpontot.':!days.length?'Válassz legalább egy napot.':'';
+  $('#ferr').textContent=err;if(err)return;
+  const old=S.tasks.get(id);
+  S.tasks.set(id,row);render();resetForm();
+  if(!await write(()=>ok(sb.from('tasks').upsert(row)))){if(old)S.tasks.set(id,old);else S.tasks.delete(id);render();$('#ferr').textContent='Nem sikerült menteni.'}
+});
+explain();
+
+/* program űrlap */
+$('#p-date').value=ymd(new Date());
+$('#progForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const row={date:$('#p-date').value,time:$('#p-time').value,title:$('#p-title').value.trim(),note:$('#p-note').value.trim()};
+  const err=!row.title?'Írd be, mi lesz.':!row.date?'Válassz dátumot.':row.date<ymd(new Date())?'Mai vagy későbbi napot válassz.':'';
+  $('#perr').textContent=err;if(err)return;
+  if(await write(()=>ok(sb.from('programs').insert(row)))){$('#p-title').value='';$('#p-note').value='';$('#p-time').value='';reload('day')}
+  else $('#perr').textContent='Nem sikerült menteni.';
+});
+
+/* családtagok */
+$('#memForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const email=$('#m-email').value.trim().toLowerCase();
+  const err=!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?'Írj be egy érvényes e-mail címet.':S.members.includes(email)?'Ez a cím már a listán van.':'';
+  $('#merr').textContent=err;if(err)return;
+  if(await write(()=>ok(sb.from('members').insert({email})))){$('#m-email').value='';reload('members')}
+});
+async function signOut(){try{await sb.auth.signOut()}catch{}location.hash='';location.reload()}
+$('#logout').addEventListener('click',signOut);
+$('#deniedOut').addEventListener('click',signOut);
+
+/* ---------- riasztás ezen a telefonon ---------- */
+let alarmLoop=null,alarmFor=null;
+let seen;try{seen=new Set(JSON.parse(store.get('fam-seen')||'[]'))}catch{seen=new Set()}
+function onAlerts(){
+  if(view()!=='family')return;
+  const open=S.alerts.filter(a=>!a.ack&&!a.resolved);
+  const fresh=open.filter(a=>!seen.has(a.id));
+  if(fresh.length){
+    alarmFor=fresh[0].id;
+    $('#alarmText').textContent=`${fresh[0].title} (${fmtT(fresh[0].time)}): nincs válasz a kijelzőn`;
+    $('#alarm').hidden=false;startAlarm();
+  }else if(!open.some(a=>a.id===alarmFor))silence();
+}
+function startAlarm(){
+  stopLoop();
+  const go=()=>{chime(3,.6);try{navigator.vibrate?.([400,200,400,200,400])}catch{}};
+  go();alarmLoop=setInterval(go,20000);
+}
+function stopLoop(){if(alarmLoop)clearInterval(alarmLoop);alarmLoop=null}
+function silence(){
+  stopLoop();$('#alarm').hidden=true;
+  for(const a of S.alerts)if(!a.ack&&!a.resolved)seen.add(a.id);
+  store.set('fam-seen',JSON.stringify([...seen].slice(-60)));
+}
+$('#alarmAck').addEventListener('click',()=>{if(alarmFor)ack(alarmFor)});
+$('#alarmMute').addEventListener('click',silence);
+$('#testSound').addEventListener('click',()=>{audio();setTimeout(()=>{if(!chime(3,.6))toast('A böngésző letiltotta a hangot. Koppints újra a gombra.');try{navigator.vibrate?.([300,150,300])}catch{}},120)});
+
+/* ---------- push értesítés ---------- */
+let swReg=null;
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(r=>{swReg=r;pushState()}).catch(e=>console.warn(e));
+const b64u=s=>{const b=atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+async function pushState(){
+  const st=$('#pushState');
+  if(!pushSupported()){
+    st.textContent=isIOS&&!standalone?'iPhone-on és iPaden előbb add hozzá az oldalt a Főképernyőhöz (Megosztás → Főképernyőhöz adás), és onnan nyisd meg. Utána itt bekapcsolhatod az értesítéseket.':'Ez a böngésző nem tud értesítést küldeni. Tartsd nyitva az oldalt, hogy halld a riasztást.';
+    $('#pushBtn').hidden=true;return;
+  }
+  const sub=swReg&&await swReg.pushManager.getSubscription().catch(()=>null);
+  if(sub&&Notification.permission==='granted'){st.textContent='Be van kapcsolva: a telefon akkor is szól, ha ez az oldal nincs nyitva.';$('#pushBtn').hidden=true;$('#pushTest').hidden=false}
+  else if(Notification.permission==='denied'){st.textContent='Az értesítések le vannak tiltva. A telefon beállításaiban engedélyezheted őket ennél az oldalnál.';$('#pushBtn').hidden=true}
+}
+$('#pushBtn').addEventListener('click',async()=>{
+  const btn=$('#pushBtn');btn.disabled=true;
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted'){toast('Nem engedélyezted az értesítéseket.');return}
+    const reg=swReg||await navigator.serviceWorker.ready;
+    const {data,error}=await sb.functions.invoke('notify',{body:{action:'key'}});
+    if(error||!data?.publicKey)throw error||new Error('no key');
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(data.publicKey)});
+    await ok(sb.from('push_subs').upsert({endpoint:sub.endpoint,sub:sub.toJSON(),email:S.me}));
+    toast('Kész: ezen a telefonon bekapcsoltad az értesítéseket.');
+  }catch(e){console.warn(e);toast('Nem sikerült bekapcsolni az értesítéseket. Próbáld újra.')}
+  finally{btn.disabled=false;pushState()}
+});
+$('#pushTest').addEventListener('click',async()=>{
+  const {data,error}=await sb.functions.invoke('notify',{body:{action:'test'}});
+  toast(error?'Nem sikerült elküldeni.':data?.sent?'Elküldve. Pár másodpercen belül meg kell érkeznie.':'Ehhez a címhez nincs bekapcsolt telefon.');
+});
+
+/* ---------- belépés ---------- */
+let loginEmail='';
+$('#loginForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const email=$('#l-email').value.trim().toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){$('#l-msg').textContent='Írj be egy érvényes e-mail címet.';return}
+  $('#l-msg').textContent='Küldés…';
+  const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:true,emailRedirectTo:location.href.split('#')[0]}});
+  if(error){$('#l-msg').textContent=/rate|seconds/i.test(error.message)?'Túl sok kérés. Várj egy kicsit, és próbáld újra.':'Nem sikerült elküldeni a kódot. Próbáld újra.';console.warn(error);return}
+  loginEmail=email;$('#loginForm').hidden=true;$('#codeForm').hidden=false;
+  $('#l-msg').textContent=`Elküldtük a kódot ide: ${email}. Nézd meg a leveleidet (a Spam mappát is).`;
+  $('#l-code').focus();
+});
+$('#codeForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const token=$('#l-code').value.replace(/\s/g,'');
+  if(!token){$('#l-msg').textContent='Írd be a kódot.';return}
+  $('#l-msg').textContent='Ellenőrzés…';
+  const {error}=await sb.auth.verifyOtp({email:loginEmail,token,type:'email'});
+  if(error){$('#l-msg').textContent='Hibás vagy lejárt kód. Kérj újat.';console.warn(error);return}
+  $('#l-msg').textContent='';
+});
+$('#l-back').addEventListener('click',()=>{$('#codeForm').hidden=true;$('#loginForm').hidden=false;$('#l-msg').textContent=''});
+
+let started=false;
+async function onSession(session){
+  if(!session){S.auth='login';route();return}
+  S.me=(session.user.email||'').toLowerCase();
+  let member=false;
+  try{member=(await ok(sb.rpc('claim_first_member')))===true}catch(e){console.warn(e);toast('Nincs kapcsolat a szerverrel.')}
+  if(!member){S.auth='denied';$('#deniedText').textContent=`Ezzel a címmel léptél be: ${S.me}.`;route();return}
+  S.auth='in';
+  if(!location.hash&&store.get('view'))history.replaceState(null,'','#'+store.get('view'));
+  route();
+  if(!started){started=true;listen()}
+}
+
+/* ---------- nézetváltás és időzítés ---------- */
+function render(){
+  const v=view();
+  if(v==='display')renderDisplay();
+  else if(v==='family')renderFamily();
+}
+function route(){
+  const v=view();
+  for(const s of document.querySelectorAll('[data-view]'))s.hidden=s.dataset.view!==v;
+  $('#soundhint').hidden=true;
+  if(v==='display'||v==='family')store.set('view',v);
+  if(v!=='family')stopLoop();
+  render();renderOverlay();
+  if(v==='display'){clock();keepAwake();tick()}
+  if(v==='family'){onAlerts();pushState()}
+  scrollTo(0,0);
+}
+addEventListener('hashchange',()=>{if(/access_token|error_description/.test(location.hash))return;route()});
+setInterval(()=>{if(isDisplay()){clock();renderDisplay();renderOverlay()}},5000);
+setInterval(tick,15000);
+
+if(!C.supabaseUrl||!C.supabaseKey||!window.supabase){
+  document.body.innerHTML='<p style="padding:24px;font-size:20px">Az oldal beállítása nincs kész, vagy nem töltődött be. Ellenőrizd az internetkapcsolatot, és töltsd újra.</p>';
+}else{
+  sb=window.supabase.createClient(C.supabaseUrl,C.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});
+  sb.auth.onAuthStateChange((ev,session)=>{
+    if(ev==='INITIAL_SESSION'||ev==='SIGNED_IN'||ev==='SIGNED_OUT')setTimeout(()=>onSession(session),0);
+  });
+}
+}

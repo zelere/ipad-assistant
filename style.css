@@ -189,3 +189,6 @@ body.demo #toast{bottom:auto;top:20px}
 .tp span{font-weight:700;font-size:20px}
 .oall{margin:0;font-size:clamp(28px,4vw,48px);display:inline-flex;align-items:center;gap:.4em;align-self:center}
 .oall svg.tw{width:1em;height:1em}
+#meas .obtns{flex-wrap:nowrap;gap:12px;margin-top:0}
+#meas .obtns .big{font-size:clamp(26px,3vw,40px);padding:.25em .9em;min-height:80px}
+#meas .obtns .sec{font-size:clamp(20px,2.4vw,28px);min-height:80px;padding:.25em .8em}

@@ -187,7 +187,7 @@ async function tick(){
       }
     }
     if(!pruned){pruned=true;prune()}
-  }finally{busy=false;renderOverlay()}
+  }finally{busy=false;renderOverlay();motionSync()}
 }
 async function startTask(id,t,iso,outcome){
   const row={id:`${S.day}_${id}`,date:S.day,task_id:id,title:t.title,time:t.time,count:1,first_at:iso,last_at:iso,done:false,alerted:false,outcome};
@@ -225,6 +225,7 @@ async function motionStart(auto){
     M.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:320},height:{ideal:240},frameRate:{ideal:10}},audio:false});
   }catch(e){
     console.warn(e);M.stream=null;
+    M.failAt=Date.now();
     if(!auto){store.set('motion','0');toast('Nem kaptam engedélyt a kamerához. Az iPad Beállításaiban engedélyezheted.')}
     renderMotion();return;
   }
@@ -279,16 +280,43 @@ function onMotion(){
   }
   renderMotion();tick();
 }
-function renderMotion(){
-  const b=$('#motionBtn');
-  const want=store.get('motion')==='1';
-  b.textContent=M.on?'Mozgásérzékelés: be':want?'Mozgásérzékelés: koppints a bekapcsoláshoz':'Mozgásérzékelés: ki';
-  b.setAttribute('aria-pressed',M.on?'true':'false');
-  const lm=lastMotion();
-  $('#dmotion').textContent=M.on?(lm?`Utolsó mozgás: ${fmtIso(new Date(lm).toISOString())}`:'Még nem volt mozgás ma'):'';
+// A kamera csak akkor fut, amikor egy mai emlékeztető éppen mozgásra vár; az észlelés után kikapcsol.
+const motionAllowed=()=>store.get('motion')==='1';
+function waiting(){
+  if(!S.tasksReady||!S.logsReady||S.day!==today())return {now:false,next:null};
+  const n=new Date(),nm=n.getHours()*60+n.getMinutes();let now=false,next=null;
+  for(const [id,t] of todaysTasks()){
+    if(trig(t)==='time'||S.logs.get(id))continue;
+    const from=toMin(t.time),until=t.until?toMin(t.until):1440;
+    if(nm>=from&&nm<until)now=true;else if(from>nm&&(next===null||from<next))next=from;
+  }
+  return {now,next};
 }
-$('#motionBtn').addEventListener('click',()=>{audio();M.on?motionStop():motionStart(false)});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&isDisplay()&&store.get('motion')==='1'&&!M.on)motionStart(true)});
+let mSyncing=false;
+async function motionSync(){
+  if(mSyncing)return;mSyncing=true;
+  try{
+    const want=isDisplay()&&motionAllowed()&&!document.hidden&&waiting().now;
+    if(want&&!M.on&&Date.now()-(M.failAt||0)>5*60000)await motionStart(true);
+    else if(!want&&M.on)motionStop(true);
+  }finally{mSyncing=false;renderMotion()}
+}
+function renderMotion(){
+  const b=$('#motionBtn'),allowed=motionAllowed();
+  b.textContent=allowed?'Mozgásérzékelés: automatikus':'Mozgásérzékelés: ki';
+  b.setAttribute('aria-pressed',allowed?'true':'false');
+  const lm=lastMotion(),w=waiting();
+  const cam=!allowed?'':M.on?'Kamera bekapcsolva: mozgásra vár.':`Kamera kikapcsolva${w.next!==null?`, legközelebb ${Math.floor(w.next/60)}:${pad(w.next%60)}-kor kapcsol be`:''}.`;
+  $('#dmotion').textContent=allowed?`${cam}${lm?` Utolsó mozgás: ${fmtIso(new Date(lm).toISOString())}.`:''}`:'';
+}
+$('#motionBtn').addEventListener('click',async()=>{
+  audio();
+  if(motionAllowed()){motionStop();toast('A mozgásérzékelés kikapcsolva.');return}
+  // Koppintásra egyszer elindítjuk, hogy a böngésző engedélyt kérjen a kamerához; utána csak szükség esetén fut.
+  await motionStart(false);
+  if(motionAllowed()){toast('Bekapcsolva. A kamera csak akkor fut, amikor egy emlékeztető mozgásra vár.');setTimeout(motionSync,3000)}
+});
+document.addEventListener('visibilitychange',()=>{if(isDisplay())motionSync()});
 
 async function prune(){
   const cut=ymd(addDays(new Date(),-14));
@@ -453,7 +481,7 @@ function renderFamily(){
 
   const m=S.motion?.date===today()?S.motion:null,lm=lastMotion();
   const alive=detectorAlive();
-  $('#fMotion').innerHTML=`<h3>Mozgás ma</h3><div class="meta"><b>${lm?`Először ${esc(fmtIso(m?.first_at||new Date(lm).toISOString()))}, utoljára ${esc(fmtIso(new Date(lm).toISOString()))}`:'Ma még nem érzékelt mozgást a kijelző.'}</b></div><div class="meta ${alive?'st-done':'st-missed'}">${alive?'A kijelző figyeli a mozgást.':`A mozgásérzékelés most nem fut a kijelzőn${m?.seen_at?` (utolsó jel: ${esc(fmtIso(m.seen_at))})`:''}. A kijelzőn a „Mozgásérzékelés” gombbal kapcsolható be.`}</div>`;
+  $('#fMotion').innerHTML=`<h3>Mozgás ma</h3><div class="meta"><b>${lm?`Először ${esc(fmtIso(m?.first_at||new Date(lm).toISOString()))}, utoljára ${esc(fmtIso(new Date(lm).toISOString()))}`:'Ma még nem érzékelt mozgást a kijelző.'}</b></div><div class="meta ${alive?'st-done':'st-missed'}">${alive?'A kamera most figyeli a mozgást.':`A kamera most ki van kapcsolva${m?.seen_at?` (utoljára ${esc(fmtIso(m.seen_at))}-kor futott)`:''}. Csak akkor kapcsol be, amikor egy emlékeztető mozgásra vár, ha a kijelzőn a „Mozgásérzékelés” automatikusra van állítva.`}</div>`;
   $('#fMeas').innerHTML=S.meas.length?S.meas.slice(0,30).map(m=>`<div class="card item"><div><h3>${esc(cap(MEAS[m.kind]||m.kind))}: ${esc(fmtMeas(m))}</h3><div class="meta">${esc(fmtDay(m.date))}, ${esc(fmtIso(m.at))}${m.by?` · ${esc(m.by)}`:''}</div></div><div class="btns"></div></div>`).join(''):'<p class="note">Még nincs mérés. A kijelzőn a mérés gombokkal lehet beírni, vagy itt lent.</p>';
   const tt=todaysTasks();
   $('#fToday').innerHTML=tt.length?tt.map(([id,t])=>{const st=status(id,t);const lgx=S.logs.get(id),its=allItems(t);const itl=its.length&&lgx?.count?`<div class="meta">${its.map(i=>`${(lgx.ticked||[]).includes(i.id)?'✓':'○'} ${esc(i.text)}`).join(' · ')}</div>`:'';
@@ -741,7 +769,7 @@ function route(){
   if(v==='display'||v==='family')store.set('view',v);
   if(v!=='family')stopLoop();
   render();renderOverlay();
-  if(v==='display'){clock();keepAwake();tick();renderMotion();if(store.get('motion')==='1'&&!M.on)motionStart(true)}
+  if(v==='display'){clock();keepAwake();tick();renderMotion()}
   else if(M.on)motionStop(true);
   if(v==='family'){onAlerts();pushState()}
   scrollTo(0,0);

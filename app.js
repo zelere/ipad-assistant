@@ -234,13 +234,12 @@ async function motionStart(auto){
   M.ctx=M.cv.getContext('2d',{willReadFrequently:true});
   M.prev=null;M.hits=0;M.on=true;M.since=Date.now();store.set('motion','1');
   M.timer=setInterval(sample,400);beat();
-  v.classList.add('peek');clearTimeout(M.peekT);M.peekT=setTimeout(()=>v.classList.remove('peek'),30000);
   renderMotion();
 }
 function motionStop(keepPref){
   clearInterval(M.timer);M.timer=null;
   M.stream?.getTracks().forEach(t=>t.stop());M.stream=null;M.on=false;M.prev=null;
-  $('#mvid').srcObject=null;$('#mvid').classList.remove('peek');
+  $('#mvid').srcObject=null;
   if(!keepPref)store.set('motion','0');
   renderMotion();
 }

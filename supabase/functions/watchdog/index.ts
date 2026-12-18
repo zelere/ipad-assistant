@@ -6,12 +6,15 @@
 // The display does the same check itself; ids are shared (date_taskId), so whichever runs first wins.
 // It also backs up the medicine alarm: a reminder shown today whose medicines are still unticked
 // alert_min (+grace) minutes after it first appeared.
+// And it watches the iPad: unplugged for 10 minutes, battery low (both reported by a Shortcuts automation
+// through the device function), or no heartbeat from the display page for 20 minutes.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import webpush from "npm:web-push@3.6.7";
 
 const TZ = "Europe/Budapest";
 const GRACE_MIN = 3; // let the display handle it first
+const UNPLUGGED_MIN = 10, OFFLINE_MIN = 20;
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
@@ -39,7 +42,12 @@ async function push(alert: { id: string; title: string; time: string; kind: stri
   if (!pub || !priv) return 0; // no phone has subscribed yet
   webpush.setVapidDetails(URL_, pub, priv);
   const { data: subs } = await admin.from("push_subs").select("endpoint,sub");
-  const payload = JSON.stringify({
+  const IPAD: Record<string, [string, string]> = {
+    unplugged: ["Az iPad nincs töltőn", `${fmt(alert.time)} óta nincs töltőre dugva. Dugd vissza, különben lemerül.`],
+    battery_low: ["Az iPad akkumulátora lemerülőben", `${fmt(alert.time)}-kor 20% alá esett, és nincs töltőn.`],
+    offline: ["Az iPad nem jelentkezik", `${fmt(alert.time)} óta nem jelentkezik: lemerült, kikapcsolt, bezárták az oldalt, vagy nincs internet.`],
+  };
+  const payload = JSON.stringify(IPAD[alert.kind] ? { title: IPAD[alert.kind][0], body: IPAD[alert.kind][1], tag: alert.id } : {
     title: alert.kind === "meds" ? "Gyógyszer: nincs kipipálva" : alert.kind === "nomotion" ? "Nem volt mozgás" : "Nem volt mozgás, az emlékeztető kimaradt",
     body: alert.kind === "meds"
       ? `${alert.title}: ${fmt(alert.time)} óta még nincs kipipálva minden gyógyszer.`
@@ -64,6 +72,21 @@ Deno.serve(async (req) => {
 
   const now = new Date(), L = local(now);
   const results = [];
+
+  // The iPad itself. Alert ids carry the event time, so each unplug / low / silence alerts once.
+  const { data: st } = await admin.from("display_status").select("*").eq("id", "display").maybeSingle();
+  const ipad = async (kind: string, since: string, minutes: number) => {
+    if (now.getTime() - new Date(since).getTime() < minutes * 60000) return;
+    const at = local(new Date(since));
+    const id = `ipad_${kind}_${new Date(since).getTime()}`;
+    const { data: ins } = await admin.from("alerts").upsert({
+      id, date: at.date, task_id: "ipad", title: "iPad", time: at.hm, priority: "high", count: 0, at: now.toISOString(), kind,
+    }, { onConflict: "id", ignoreDuplicates: true }).select();
+    if (ins?.length) results.push({ ipad: kind, sent: await push({ id, title: "iPad", time: at.hm, kind }) });
+  };
+  if (st?.charging === false && st.power_at && !st.low_at) await ipad("unplugged", st.power_at, UNPLUGGED_MIN);
+  if (st?.charging === false && st.low_at) await ipad("battery_low", st.low_at, 0);
+  if (st?.seen_at) await ipad("offline", st.seen_at, OFFLINE_MIN);
 
   // Medicine alarm backup: shown today, medicines not all ticked, alert_min (+grace) passed, no alarm yet.
   const { data: medTasks } = await admin.from("tasks").select("*").eq("active", true);

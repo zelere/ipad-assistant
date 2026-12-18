@@ -22,7 +22,7 @@ const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 
-const S={auth:'loading',me:'',tasks:new Map(),tasksReady:false,logs:new Map(),logsReady:false,day:null,programs:[],alerts:[],members:[],motion:null,meas:[],conn:'connecting'};
+const S={auth:'loading',me:'',tasks:new Map(),tasksReady:false,logs:new Map(),logsReady:false,day:null,programs:[],alerts:[],members:[],motion:null,meas:[],dev:null,conn:'connecting'};
 const hidden=new Map(); // feladat-azonosító -> eddig (ms) rejti el a „Később” ezen a kijelzőn
 let sb=null;
 const view=()=>{
@@ -115,9 +115,10 @@ const loaders={
   async alerts(){S.alerts=await ok(sb.from('alerts').select('*').order('at',{ascending:false}).limit(30))},
   async motion(){const r=await ok(sb.from('motion_days').select('*').eq('date',ymd(new Date())).maybeSingle());S.motion=r||null},
   async meas(){S.meas=await ok(sb.from('measurements').select('*').gte('date',ymd(addDays(new Date(),-14))).order('at',{ascending:false}).limit(100))},
+  async dev(){S.dev=await ok(sb.from('display_status').select('*').eq('id','display').maybeSingle())},
   async members(){S.members=(await ok(sb.from('members').select('email').order('added_at'))).map(r=>r.email)},
 };
-const tableLoader={tasks:'tasks',logs:'day',programs:'day',alerts:'alerts',members:'members',motion_days:'motion',measurements:'meas'};
+const tableLoader={tasks:'tasks',logs:'day',programs:'day',alerts:'alerts',members:'members',motion_days:'motion',measurements:'meas',display_status:'dev'};
 const pending=new Set();let flushT=null;
 function reload(...names){for(const n of names)pending.add(n);clearTimeout(flushT);flushT=setTimeout(flush,200)}
 async function flush(){
@@ -128,7 +129,7 @@ async function flush(){
   if(names.includes('alerts'))onAlerts();
   tick();
 }
-const reloadAll=()=>reload('tasks','day','alerts','members','motion','meas');
+const reloadAll=()=>reload('tasks','day','alerts','members','motion','meas','dev');
 function listen(){
   sb.channel('otthon')
     .on('postgres_changes',{event:'*',schema:'public'},p=>{const n=tableLoader[p.table];if(n)reload(n)})
@@ -274,7 +275,7 @@ function onMotion(){
     sb.from('motion_days').upsert(row,{onConflict:'date'}).then(r=>{if(r.error)console.warn(r.error)});
   }
   // Ha korábban „nem volt mozgás” riasztás ment, most lezárjuk.
-  for(const a of S.alerts)if(a.kind!=='reminder'&&a.kind&&a.date===d&&!a.resolved){
+  for(const a of S.alerts)if((a.kind==='nomotion'||a.kind==='motion_missed')&&a.date===d&&!a.resolved){
     a.resolved=true;a.resolved_at=iso;a.resolved_by=`Mozgás észlelve ${fmtIso(iso)}`;
     sb.from('alerts').update({resolved:true,resolved_at:iso,resolved_by:a.resolved_by}).eq('id',a.id).then(r=>{if(r.error)console.warn(r.error)});
   }
@@ -317,6 +318,21 @@ $('#motionBtn').addEventListener('click',async()=>{
   if(motionAllowed()){toast('Bekapcsolva. A kamera csak akkor fut, amikor egy emlékeztető mozgásra vár.');setTimeout(motionSync,3000)}
 });
 document.addEventListener('visibilitychange',()=>{if(isDisplay())motionSync()});
+
+/* ---------- a kijelző életjele: 5 percenként; ha 20 percig nincs, a szerver riaszt ---------- */
+let lastHb=0;
+async function heartbeat(force){
+  // Csak a főképernyőről indított kijelző (az iPad) jelentkezik, hogy egy telefonon megnyitott kijelző-nézet ne okozzon téves riasztást.
+  if(!isDisplay()||!sb||document.hidden||!standalone)return;
+  if(!force&&Date.now()-lastHb<5*60000)return;
+  lastHb=Date.now();const iso=new Date().toISOString();
+  try{
+    await ok(sb.from('display_status').upsert({id:'display',seen_at:iso},{onConflict:'id'}));
+    await ok(sb.from('alerts').update({resolved:true,resolved_at:iso,resolved_by:'Az iPad újra jelentkezik'}).eq('kind','offline').eq('resolved',false));
+  }catch(e){console.warn(e);lastHb=0}
+}
+setInterval(()=>heartbeat(false),60000);
+document.addEventListener('visibilitychange',()=>heartbeat(true));
 
 async function prune(){
   const cut=ymd(addDays(new Date(),-14));
@@ -474,13 +490,17 @@ function renderFamily(){
   $('#fAlerts').innerHTML=al.length?al.map(a=>{
     const open=!a.ack&&!a.resolved;
     const sub=a.resolved?`Végül elkészült (${esc(fmtIso(a.resolved_at))})`+(a.resolved_by?`, ${esc(a.resolved_by)}`:''):a.ack?`${esc(a.ack_by||'Valaki')} intézi (${esc(fmtIso(a.ack_at))} óta)`:'Még senki nem válaszolt';
-    const head=a.kind==='meds'?`${a.title}: a gyógyszerek nincsenek kipipálva`:a.kind==='nomotion'?`${a.title}: nem volt mozgás`:a.kind==='motion_missed'?`${a.title}: kimaradt, nem volt mozgás`:`${a.title}: nincs válasz`;
-    const meta=a.kind==='meds'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nincs kipipálva minden gyógyszer · riasztás: ${fmtIso(a.at)}`:a.kind==='nomotion'||a.kind==='motion_missed'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nem érzékelt mozgást a kijelző · riasztás: ${fmtIso(a.at)}`:`${fmtDay(a.date)} · emlékeztető: ${fmtT(a.time)} · ${a.count}× jelent meg · riasztás: ${fmtIso(a.at)}`;
+    const IP={unplugged:'Az iPad nincs töltőn',battery_low:'Az iPad akkumulátora lemerülőben',offline:'Az iPad nem jelentkezik'};
+    const head=IP[a.kind]?IP[a.kind]:a.kind==='meds'?`${a.title}: a gyógyszerek nincsenek kipipálva`:a.kind==='nomotion'?`${a.title}: nem volt mozgás`:a.kind==='motion_missed'?`${a.title}: kimaradt, nem volt mozgás`:`${a.title}: nincs válasz`;
+    const meta=a.kind==='unplugged'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nincs töltőre dugva`:a.kind==='battery_low'?`${fmtDay(a.date)} · ${fmtT(a.time)}-kor 20% alá esett, és nincs töltőn`:a.kind==='offline'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nem jelentkezik: lemerült, kikapcsolt, bezárták az oldalt, vagy nincs internet`:a.kind==='meds'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nincs kipipálva minden gyógyszer · riasztás: ${fmtIso(a.at)}`:a.kind==='nomotion'||a.kind==='motion_missed'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nem érzékelt mozgást a kijelző · riasztás: ${fmtIso(a.at)}`:`${fmtDay(a.date)} · emlékeztető: ${fmtT(a.time)} · ${a.count}× jelent meg · riasztás: ${fmtIso(a.at)}`;
     return `<div class="card item alert ${open?'':'ok'}"><div><h3>${esc(head)}</h3><div class="meta">${esc(meta)}</div><div class="meta"><b>${sub}</b></div></div><div class="btns">${open?`<button type="button" data-ack="${esc(a.id)}">Intézem</button>`:''}</div></div>`;
   }).join(''):'<p class="note">Nincs riasztás. Ha egy emlékeztetőre a határig nem jön válasz, itt jelenik meg.</p>';
 
   const m=S.motion?.date===today()?S.motion:null,lm=lastMotion();
   const alive=detectorAlive();
+  const dv=S.dev,seenAgo=dv?.seen_at?Date.now()-new Date(dv.seen_at).getTime():null;
+  const power=dv?.charging===true?`töltőn (${fmtIso(dv.power_at)} óta)`:dv?.charging===false?(dv.low_at?`<b class="st-missed">lemerülőben, nincs töltőn</b>`:`<b class="st-missed">nincs töltőn (${fmtIso(dv.power_at)} óta)</b>`):'töltés: nincs adat (lásd lent: Az iPad töltésének figyelése)';
+  $('#fIpad').innerHTML=`<h3>iPad</h3><div class="meta">${seenAgo===null?'A kijelző még nem jelentkezett. (Csak akkor jelentkezik, ha az iPaden a főképernyőn lévő ikonról indítod.)':seenAgo<10*60000?`<span class="st-done">Működik</span> (utoljára ${esc(fmtIso(dv.seen_at))}-kor jelentkezett)`:`<b class="st-missed">${esc(fmtIso(dv.seen_at))} óta nem jelentkezik</b>`} · ${power}</div>`;
   $('#fMotion').innerHTML=`<h3>Mozgás ma</h3><div class="meta"><b>${lm?`Először ${esc(fmtIso(m?.first_at||new Date(lm).toISOString()))}, utoljára ${esc(fmtIso(new Date(lm).toISOString()))}`:'Ma még nem érzékelt mozgást a kijelző.'}</b></div><div class="meta ${alive?'st-done':'st-missed'}">${alive?'A kamera most figyeli a mozgást.':`A kamera most ki van kapcsolva${m?.seen_at?` (utoljára ${esc(fmtIso(m.seen_at))}-kor futott)`:''}. Csak akkor kapcsol be, amikor egy emlékeztető mozgásra vár, ha a kijelzőn a „Mozgásérzékelés” automatikusra van állítva.`}</div>`;
   $('#fMeas').innerHTML=S.meas.length?S.meas.slice(0,30).map(m=>`<div class="card item"><div><h3>${esc(cap(MEAS[m.kind]||m.kind))}: ${esc(fmtMeas(m))}</h3><div class="meta">${esc(fmtDay(m.date))}, ${esc(fmtIso(m.at))}${m.by?` · ${esc(m.by)}`:''}</div></div><div class="btns"></div></div>`).join(''):'<p class="note">Még nincs mérés. A kijelzőn a mérés gombokkal lehet beírni, vagy itt lent.</p>';
   const tt=todaysTasks();
@@ -504,6 +524,19 @@ function renderFamily(){
   $('#meText').textContent=S.me?`Belépve: ${S.me}`:'';
   $('#pwSetUser').value=S.me;
 }
+
+/* az iPad töltésfigyelésének beállítása: a Parancsok app ezeket a címeket hívja meg */
+let devKeyLoaded=false;
+async function loadDevKey(){
+  if(devKeyLoaded||!sb)return;
+  try{
+    const key=await ok(sb.rpc('device_key'));if(!key)return;devKeyLoaded=true;
+    const base=`${C.supabaseUrl}/functions/v1/device?key=${key}&event=`;
+    $('#devUrls').innerHTML=[['unplugged','Töltő leválasztva'],['plugged','Töltő csatlakoztatva'],['low','Akkumulátorszint 20% alá esik']].map(([e,l])=>`<div class="devurl"><b>${l}:</b><code>${esc(base+e)}</code><button type="button" class="ghost" data-copy="${esc(base+e)}">Másolás</button></div>`).join('');
+  }catch(e){console.warn(e)}
+}
+$('#devSetup').addEventListener('toggle',()=>{if($('#devSetup').open)loadDevKey()});
+$('#devUrls').addEventListener('click',async e=>{const b=e.target.closest('[data-copy]');if(!b)return;try{await navigator.clipboard.writeText(b.dataset.copy);toast('Kimásolva.')}catch{toast('Nem sikerült másolni: nyomd hosszan a címet.')}});
 
 /* családi műveletek */
 const delArm=new Map();
@@ -639,7 +672,7 @@ function onAlerts(){
   if(fresh.length){
     alarmFor=fresh[0].id;
     const f=fresh[0];
-    $('#alarmText').textContent=f.kind==='meds'?`${f.title}: a gyógyszerek még nincsenek kipipálva`:f.kind==='nomotion'||f.kind==='motion_missed'?`${f.title}: ${fmtT(f.time)} óta nem volt mozgás a kijelzőnél`:`${f.title} (${fmtT(f.time)}): nincs válasz a kijelzőn`;
+    $('#alarmText').textContent=f.kind==='unplugged'?`Az iPad ${fmtT(f.time)} óta nincs töltőn`:f.kind==='battery_low'?'Az iPad akkumulátora lemerülőben, és nincs töltőn':f.kind==='offline'?`Az iPad ${fmtT(f.time)} óta nem jelentkezik`:f.kind==='meds'?`${f.title}: a gyógyszerek még nincsenek kipipálva`:f.kind==='nomotion'||f.kind==='motion_missed'?`${f.title}: ${fmtT(f.time)} óta nem volt mozgás a kijelzőnél`:`${f.title} (${fmtT(f.time)}): nincs válasz a kijelzőn`;
     $('#alarm').hidden=false;startAlarm();
   }else if(!open.some(a=>a.id===alarmFor))silence();
 }
@@ -769,7 +802,7 @@ function route(){
   if(v==='display'||v==='family')store.set('view',v);
   if(v!=='family')stopLoop();
   render();renderOverlay();
-  if(v==='display'){clock();keepAwake();tick();renderMotion()}
+  if(v==='display'){clock();keepAwake();tick();renderMotion();heartbeat(true)}
   else if(M.on)motionStop(true);
   if(v==='family'){onAlerts();pushState()}
   scrollTo(0,0);

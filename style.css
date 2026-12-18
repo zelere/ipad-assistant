@@ -145,3 +145,7 @@ form .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 #mvid{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
 #dmotion{font-size:14px;opacity:.8;flex-basis:100%}
 #motionBtn[aria-pressed=true]{background:#ffffff22;border-color:#fff}
+#devUrls{display:grid;gap:10px;margin:10px 0}
+.devurl{display:grid;gap:6px}
+.devurl code{font-size:13px;overflow-wrap:anywhere;background:var(--bg);border:2px solid var(--line);border-radius:8px;padding:6px 8px}
+.devurl button{justify-self:start}

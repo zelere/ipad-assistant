@@ -104,7 +104,7 @@ function pickVoice(){
   TTS.voice=vs.find(v=>v.voiceURI===want)||vs[0]||null;
   if(typeof ttsRender==='function')ttsRender();
 }
-if(TTS.ok){pickVoice();speechSynthesis.addEventListener?.('voiceschanged',pickVoice);setTimeout(pickVoice,1000);setTimeout(pickVoice,4000)}
+if(TTS.ok){pickVoice();speechSynthesis.onvoiceschanged=pickVoice;speechSynthesis.addEventListener?.('voiceschanged',pickVoice);setTimeout(pickVoice,1000);setTimeout(pickVoice,4000)}
 // iPaden a felolvasás csak egy koppintás után indulhat el először; ezért az első érintésnél egy néma mondattal „feloldjuk”.
 function ttsUnlock(){
   if(!TTS.ok||TTS.unlocked)return;TTS.unlocked=true;
@@ -153,7 +153,7 @@ function renderVoices(){
   $('#vOtherSum').textContent=`Más nyelvek (${other.length} hang, ebből ${other.filter(v=>vq(v)>1).length} bővített/prémium)`;
   $('#vOther').innerHTML=other.map(v=>`<li>${esc(v.lang)} – ${esc(vLabel(v))}</li>`).join('');
 }
-$('#voiceBtn').addEventListener('click',()=>{ttsUnlock();renderVoices();$('#voices').hidden=false});
+$('#voiceBtn').addEventListener('click',()=>{ttsUnlock();pickVoice();renderVoices();$('#voices').hidden=false});
 $('#vList').addEventListener('click',e=>{
   const b=e.target.closest('[data-v]');if(!b)return;
   const v=huVoices()[+b.dataset.v];if(!v)return;

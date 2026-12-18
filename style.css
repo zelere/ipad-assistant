@@ -203,3 +203,18 @@ body.demo #toast{bottom:auto;top:20px}
 #oSpeak{position:absolute;top:calc(clamp(14px,2.5vw,32px) * var(--ofs,1));right:calc(clamp(14px,2.5vw,32px) * var(--ofs,1));display:flex;align-items:center;gap:.4em;font-size:clamp(20px,2vw,28px);padding:.45em .9em;border-radius:999px;border:2px solid #ffffff99;background:#ffffff1f;color:#fff}
 #oSpeak svg{width:1.3em;height:1.3em}
 #oSpeak.on{background:#fff;color:var(--bluebg)}
+
+/* Hanglista */
+#voices{position:fixed;inset:0;z-index:13;background:#000a;display:grid;place-items:center;padding:20px}
+#voices .vbox{background:var(--bluebg);color:#fff;border-radius:24px;padding:clamp(18px,3vw,36px);width:min(900px,100%);max-height:100%;overflow:auto;display:grid;gap:14px}
+#voices h2{font-size:clamp(28px,3.6vw,44px)}
+#voices .vnote{font-size:20px;opacity:.9}
+#voices ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#voices li button{width:100%;text-align:left;font-size:24px;padding:.5em .8em;border-radius:14px;border:2px solid #ffffff66;background:#ffffff14;color:#fff}
+#voices li button.on{background:#fff;color:var(--bluebg)}
+#voices li small{display:block;font-size:15px;opacity:.75;font-weight:400;word-break:break-all}
+#voices #vOther li{font-size:17px;opacity:.85;padding:2px 0}
+#voices summary{font-size:20px;cursor:pointer}
+#voices .big{justify-self:start}
+#voices,#voices *{font-weight:700}
+#voices #vClose{background:#fff;color:var(--bluebg);border:0;border-radius:16px;font-size:26px;padding:.4em 1.4em;min-height:64px}

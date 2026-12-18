@@ -145,14 +145,22 @@ function ttsRender(){
   const vb=$('#voiceBtn'),n=huVoices().length;vb.hidden=!TTS.ok||!on;
   vb.textContent=`Hang: ${TTS.voice?vLabel(TTS.voice):'alapértelmezett'}${n>1?` · ${n} közül`:''}`;
 }
-// Végiglépked az iPad magyar hangjain, és mindegyiket bemutatja; a választást megjegyzi.
-$('#voiceBtn').addEventListener('click',()=>{
-  ttsUnlock();const vs=huVoices();
-  if(!vs.length){toast('Az iPad nem ad magyar hangot ennek az oldalnak.');return}
-  const i=vs.findIndex(v=>v===TTS.voice||v.voiceURI===TTS.voice?.voiceURI);
-  TTS.voice=vs[(i+1)%vs.length];store.set('ttsVoice',TTS.voice.voiceURI);ttsRender();
+// A „Hang” gomb kilistázza, milyen hangokat ad az iPad az oldalnak; egy magyar hangra koppintva azt választja.
+function renderVoices(){
+  const all=TTS.ok?speechSynthesis.getVoices():[],hu=huVoices();
+  $('#vList').innerHTML=hu.length?hu.map((v,i)=>`<li><button type="button" data-v="${i}" class="${v===TTS.voice||v.voiceURI===TTS.voice?.voiceURI?'on':''}">${esc(vLabel(v))}<small>${esc(v.lang)} · ${esc(v.voiceURI)}${v.localService?'':' · online'}</small></button></li>`).join(''):'<li>Az iPad nem ad magyar hangot ennek az oldalnak.</li>';
+  const other=all.filter(v=>!/^hu/i.test(v.lang)).sort((a,b)=>a.lang.localeCompare(b.lang)||a.name.localeCompare(b.name));
+  $('#vOtherSum').textContent=`Más nyelvek (${other.length} hang, ebből ${other.filter(v=>vq(v)>1).length} bővített/prémium)`;
+  $('#vOther').innerHTML=other.map(v=>`<li>${esc(v.lang)} – ${esc(vLabel(v))}</li>`).join('');
+}
+$('#voiceBtn').addEventListener('click',()=>{ttsUnlock();renderVoices();$('#voices').hidden=false});
+$('#vList').addEventListener('click',e=>{
+  const b=e.target.closest('[data-v]');if(!b)return;
+  const v=huVoices()[+b.dataset.v];if(!v)return;
+  TTS.voice=v;store.set('ttsVoice',v.voiceURI);ttsRender();renderVoices();
   speak('Jó reggelt! Ideje bevenni a reggeli gyógyszereket.',80,true);
 });
+$('#vClose').addEventListener('click',()=>{$('#voices').hidden=true});
 $('#ttsBtn').addEventListener('click',()=>{
   const on=store.get('tts')==='0';store.set('tts',on?'1':'0');ttsRender();ttsUnlock();
   if(on)speak('A felolvasás bekapcsolva.',100);else hush();

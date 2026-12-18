@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 
@@ -114,6 +114,15 @@
   <div id="oNote"></div>
   <div id="oBody"></div>
   <div id="oMore"></div>
+</div>
+<div id="voices" hidden role="dialog" aria-modal="true" aria-labelledby="vTitle">
+  <div class="vbox">
+    <h2 id="vTitle">Elérhető hangok</h2>
+    <p class="vnote">Ezeket a hangokat adja az iPad ennek az oldalnak. Koppints egy magyar hangra: felolvas vele egy mondatot, és azt használja ezután.</p>
+    <ul id="vList"></ul>
+    <details><summary id="vOtherSum">Más nyelvek</summary><ul id="vOther"></ul></details>
+    <button type="button" class="big" id="vClose">Bezárás</button>
+  </div>
 </div>
 <div id="meas" hidden role="dialog" aria-modal="true" aria-labelledby="mTitle">
   <div class="mbox">
@@ -307,8 +316,8 @@
 </div>
 <div id="toast" hidden role="status"></div>
 
-<script src="config.js?v=20"></script>
+<script src="config.js?v=21"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

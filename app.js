@@ -97,7 +97,15 @@ const ttsOn=()=>TTS.ok&&isDisplay()&&store.get('tts')!=='0';
 // iPaden a bővített/prémium hang neve ugyanaz (pl. „Mariska”), a minőséget a voiceURI mutatja.
 const vq=v=>{const x=`${v.voiceURI} ${v.name}`;return /premium|prémium/i.test(x)?3:/enhanced|bővített|neural|natural|online/i.test(x)?2:1};
 const vLabel=v=>`${v.name.replace(/\s*\(.*\)\s*$/,'')}${['',' (alap)',' (bővített)',' (prémium)'][vq(v)]}`;
-const huVoices=()=>TTS.ok?speechSynthesis.getVoices().filter(v=>/^hu/i.test(v.lang)).sort((a,b)=>vq(b)-vq(a)):[];
+// Tünde az elsődleges: a nevében „Tünde”, a voiceURI-ban gyakran ékezet nélkül „Tunde” áll (iOS-verziótól függően).
+const deacc=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const isTunde=v=>/tunde/.test(deacc(`${v.name} ${v.voiceURI}`));
+const huVoices=()=>{
+  if(!TTS.ok)return [];
+  const seen=new Set();
+  return speechSynthesis.getVoices().filter(v=>/^hu/i.test(String(v.lang).replace('_','-'))&&!seen.has(v.voiceURI)&&seen.add(v.voiceURI))
+    .sort((a,b)=>vq(b)-vq(a)||isTunde(b)-isTunde(a));
+};
 function pickVoice(){
   if(!TTS.ok)return;
   const vs=huVoices(),want=store.get('ttsVoice');
@@ -113,7 +121,8 @@ function ttsUnlock(){
 function speak(text,delay=0,force){
   if(!(force?TTS.ok&&isDisplay():ttsOn())||!text)return;
   clearTimeout(TTS.timer);
-  TTS.timer=setTimeout(()=>{
+  // Koppintásból közvetlenül (késleltetés nélkül) indul, mert a WebKit csak így engedi biztosan.
+  const go=()=>{
     try{
       speechSynthesis.cancel();if(!TTS.voice)pickVoice();
       const u=new SpeechSynthesisUtterance(text);
@@ -122,7 +131,8 @@ function speak(text,delay=0,force){
       u.onend=u.onerror=()=>$('#oSpeak').classList.remove('on');
       speechSynthesis.speak(u);
     }catch(e){console.warn(e)}
-  },delay);
+  };
+  if(delay>0)TTS.timer=setTimeout(go,delay);else go();
 }
 const hush=()=>{clearTimeout(TTS.timer);if(TTS.ok)try{speechSynthesis.cancel()}catch{}$('#oSpeak').classList.remove('on')};
 const ringMs=t=>((t?.priority==='high'?4:t?.priority==='low'?1:2)*700)+400;
@@ -158,14 +168,14 @@ $('#vList').addEventListener('click',e=>{
   const b=e.target.closest('[data-v]');if(!b)return;
   const v=huVoices()[+b.dataset.v];if(!v)return;
   TTS.voice=v;store.set('ttsVoice',v.voiceURI);ttsRender();renderVoices();
-  speak('Jó reggelt! Ideje bevenni a reggeli gyógyszereket.',80,true);
+  speak('Szia! Ez a '+vLabel(v).replace(/ \(.*$/,'')+' hang. Ideje bevenni a reggeli gyógyszereket.',0,true);
 });
 $('#vClose').addEventListener('click',()=>{$('#voices').hidden=true});
 $('#ttsBtn').addEventListener('click',()=>{
   const on=store.get('tts')==='0';store.set('tts',on?'1':'0');ttsRender();ttsUnlock();
-  if(on)speak('A felolvasás bekapcsolva.',100);else hush();
+  if(on)speak('A felolvasás bekapcsolva.',0);else hush();
 });
-$('#oSpeak').addEventListener('click',e=>{e.stopPropagation();ttsUnlock();if(curOver)speak(overText(curOver),50,true)});
+$('#oSpeak').addEventListener('click',e=>{e.stopPropagation();ttsUnlock();if(curOver)speak(overText(curOver),0,true)});
 ttsRender();
 addEventListener('pointerdown',()=>{ttsUnlock();audio();setTimeout(()=>{if(soundOn())$('#soundhint').hidden=true},150)},true);
 $('#soundhint').addEventListener('click',()=>{audio();setTimeout(()=>{if(soundOn()){$('#soundhint').hidden=true;chime(1,.2)}},150)});

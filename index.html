@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 
@@ -84,6 +84,7 @@
     <div class="dtools">
       <button id="fsBtn" type="button">Teljes képernyő</button>
       <button id="motionBtn" type="button" aria-pressed="false">Mozgásérzékelés: ki</button>
+      <button id="ttsBtn" type="button" aria-pressed="true">Felolvasás: be</button>
       <a href="#demo" class="demoLink">Bemutató</a>
       <span id="dconn">Kapcsolódás…</span>
       <span id="dmotion"></span>
@@ -106,6 +107,7 @@
   </div>
 </main>
 <div id="over" hidden role="alertdialog" aria-labelledby="oTitle" aria-describedby="oNote">
+  <button id="oSpeak" type="button" aria-label="Felolvasom újra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Felolvasom</button>
   <div id="oTime"></div>
   <div id="oTitle"></div>
   <div id="oNote"></div>
@@ -304,8 +306,8 @@
 </div>
 <div id="toast" hidden role="status"></div>
 
-<script src="config.js?v=18"></script>
+<script src="config.js?v=19"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

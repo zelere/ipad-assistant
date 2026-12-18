@@ -91,7 +91,58 @@ function chime(n=2,vol=.35){
   return true;
 }
 const ring=t=>chime(t.priority==='high'?4:t.priority==='low'?1:2,t.priority==='high'?.6:t.priority==='low'?.2:.4);
-addEventListener('pointerdown',()=>{audio();setTimeout(()=>{if(soundOn())$('#soundhint').hidden=true},150)},true);
+/* ---------- felolvasás (az iPad beépített magyar hangjával, ingyenes) ---------- */
+const TTS={ok:'speechSynthesis' in window,voice:null,unlocked:false,timer:null};
+const ttsOn=()=>TTS.ok&&isDisplay()&&store.get('tts')!=='0';
+function pickVoice(){
+  if(!TTS.ok)return;
+  const vs=speechSynthesis.getVoices().filter(v=>/^hu/i.test(v.lang));
+  TTS.voice=vs.find(v=>v.localService&&/enhanced|premium|prémium|bővített/i.test(v.name))||vs.find(v=>v.localService)||vs[0]||null;
+}
+if(TTS.ok){pickVoice();speechSynthesis.addEventListener?.('voiceschanged',pickVoice)}
+// iPaden a felolvasás csak egy koppintás után indulhat el először; ezért az első érintésnél egy néma mondattal „feloldjuk”.
+function ttsUnlock(){
+  if(!TTS.ok||TTS.unlocked)return;TTS.unlocked=true;
+  try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang=LOC;speechSynthesis.speak(u)}catch{}
+}
+function speak(text,delay=0,force){
+  if(!(force?TTS.ok&&isDisplay():ttsOn())||!text)return;
+  clearTimeout(TTS.timer);
+  TTS.timer=setTimeout(()=>{
+    try{
+      speechSynthesis.cancel();
+      const u=new SpeechSynthesisUtterance(text);
+      u.lang=LOC;if(TTS.voice)u.voice=TTS.voice;u.rate=.9;u.pitch=1;u.volume=1;
+      u.onstart=()=>$('#oSpeak').classList.add('on');
+      u.onend=u.onerror=()=>$('#oSpeak').classList.remove('on');
+      speechSynthesis.speak(u);
+    }catch(e){console.warn(e)}
+  },delay);
+}
+const hush=()=>{clearTimeout(TTS.timer);if(TTS.ok)try{speechSynthesis.cancel()}catch{}$('#oSpeak').classList.remove('on')};
+const ringMs=t=>((t?.priority==='high'?4:t?.priority==='low'?1:2)*700)+400;
+// Amit az emlékeztetőnél felolvas: cím, megjegyzés, mit kell kipipálni, és mit lehet válaszolni.
+function overText(id){
+  const t=S.tasks.get(id),lg=S.logs.get(id);if(!t)return '';
+  const f=F(t),fu=lg?.phase==='followup',dot=x=>/[.!?]$/.test(x)?x:x+'.';
+  if(lg?.done)return 'Minden kész, ügyes vagy!';
+  if(fu)return dot(f.followup||'Ettél már?');
+  const parts=[dot(t.title)];
+  if(t.note)parts.push(dot(t.note));
+  const tk=new Set(lg?.ticked||[]),left=allItems(t).filter(i=>!tk.has(i.id)).map(i=>i.text);
+  if(f.meds.length&&left.length)parts.push(`Ne felejtsd el: ${left.join(', ')}.`);
+  else if(left.length)parts.push(`${left.join(', ')}.`);
+  for(const k of f.measures)if(MEAS[k]&&!S.meas.find(x=>x.kind===k&&new Date(x.at).getTime()>=new Date(lg?.first_at||0).getTime()-3600000))parts.push(`Mérd meg a ${k==="bp"?"vérnyomásod":"vércukrod"}.`);
+  return parts.join(' ');
+}
+const ttsRender=()=>{const b=$('#ttsBtn'),on=store.get('tts')!=='0';b.hidden=!TTS.ok;b.setAttribute('aria-pressed',on);b.textContent=`Felolvasás: ${on?'be':'ki'}`};
+$('#ttsBtn').addEventListener('click',()=>{
+  const on=store.get('tts')==='0';store.set('tts',on?'1':'0');ttsRender();ttsUnlock();
+  if(on)speak('A felolvasás bekapcsolva.',100);else hush();
+});
+$('#oSpeak').addEventListener('click',e=>{e.stopPropagation();ttsUnlock();if(curOver)speak(overText(curOver),50,true)});
+ttsRender();
+addEventListener('pointerdown',()=>{ttsUnlock();audio();setTimeout(()=>{if(soundOn())$('#soundhint').hidden=true},150)},true);
 $('#soundhint').addEventListener('click',()=>{audio();setTimeout(()=>{if(soundOn()){$('#soundhint').hidden=true;chime(1,.2)}},150)});
 
 /* ---------- adatok ---------- */
@@ -384,7 +435,7 @@ async function tickItem(id,item){
     try{await ok(sb.from('alerts').update({resolved:true,resolved_at:iso,resolved_by:'Kipipálta a kijelzőn'}).eq('id',lg.id+'_m'))}catch(e){console.warn(e)}
   }
 }
-function say(msg){const t=$('#toast');t.classList.add('big');toast(msg);setTimeout(()=>t.classList.remove('big'),5200)}
+function say(msg){const t=$('#toast');t.classList.add('big');toast(msg);speak(msg);setTimeout(()=>t.classList.remove('big'),5200)}
 async function answer(id,act){
   const t=S.tasks.get(id),lg=S.logs.get(id);if(!t||!lg)return;
   const f=F(t),now=Date.now(),inMin=m=>new Date(now+m*60000).toISOString();
@@ -415,7 +466,7 @@ function renderOverlay(){
   const o=$('#over');
   if(!isDisplay()){o.hidden=true;return}
   const due=dueList();
-  if(!due.length){o.hidden=true;curOver=null;return}
+  if(!due.length){if(!o.hidden)hush();o.hidden=true;curOver=null;o._said='';return}
   const [id,t]=due[0];curOver=id;
   o.className=t.priority==='high'?'high':t.priority==='low'?'low':'';
   const olg=S.logs.get(id);
@@ -443,6 +494,12 @@ function renderOverlay(){
   $('#oMore').textContent=due.length>1?`Utána még ${due.length-1} emlékeztető következik`:'';
   const wasHidden=o.hidden;o.hidden=false;
   fitOverlay();
+  // Felolvassa, amikor új emlékeztető jelenik meg, amikor újra szól, vagy amikor a következő kérdésre lép (pl. „Ettél már?”).
+  const sk=`${id}|${phase}|${olg?.count}|${!!olg?.done}`;
+  if(sk!==o._said||wasHidden){
+    const prev=(o._said||'').split('|'),fresh=wasHidden||prev[0]!==id||prev[2]!==String(olg?.count);
+    o._said=sk;speak(overText(id),fresh?ringMs(t):300);
+  }
   if(wasHidden)o.querySelector('.obtns button')?.focus({preventScroll:true});
 }
 // Ha az emlékeztető nem fér ki a képernyőre, arányosan kisebb lesz (legfeljebb 55%-ig).

@@ -160,7 +160,7 @@ form .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 /* mozgásérzékelés */
 #mvid{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
 #dmotion{font-size:14px;opacity:.8;flex-basis:100%}
-#motionBtn[aria-pressed=true]{background:#ffffff22;border-color:#fff}
+#motionBtn[aria-pressed=true],#ttsBtn[aria-pressed=true]{background:#ffffff22;border-color:#fff}
 #devUrls{display:grid;gap:10px;margin:10px 0}
 .devurl{display:grid;gap:6px}
 .devurl code{font-size:13px;overflow-wrap:anywhere;background:var(--bg);border:2px solid var(--line);border-radius:8px;padding:6px 8px}
@@ -198,3 +198,8 @@ body.demo #toast{bottom:auto;top:20px}
   .mbtn{font-size:calc(clamp(30px,3.1vw,46px) * max(var(--ofs,1),0.95));min-height:calc(104px * max(var(--ofs,1),0.95));padding:.25em .8em}
   .olist{grid-template-columns:1fr 1fr;max-width:none}
 }
+
+/* Felolvasás gomb az emlékeztetőn */
+#oSpeak{position:absolute;top:calc(clamp(14px,2.5vw,32px) * var(--ofs,1));right:calc(clamp(14px,2.5vw,32px) * var(--ofs,1));display:flex;align-items:center;gap:.4em;font-size:clamp(20px,2vw,28px);padding:.45em .9em;border-radius:999px;border:2px solid #ffffff99;background:#ffffff1f;color:#fff}
+#oSpeak svg{width:1.3em;height:1.3em}
+#oSpeak.on{background:#fff;color:var(--bluebg)}

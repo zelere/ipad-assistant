@@ -193,3 +193,8 @@ body.demo #toast{bottom:auto;top:20px}
 #meas .obtns .big{font-size:clamp(26px,3vw,40px);padding:.25em .9em;min-height:80px}
 #meas .obtns .sec{font-size:clamp(20px,2.4vw,28px);min-height:80px;padding:.25em .8em}
 @media(orientation:portrait){.mbtn{font-size:calc(clamp(32px,4.2vw,48px) * max(var(--ofs,1),0.95));min-height:calc(104px * max(var(--ofs,1),0.95))}}
+/* Fekvő nézet (ez az elsődleges): nagyobb mérés gombok, a pipálandó lista két oszlopban, hogy minden kiférjen. */
+@media(orientation:landscape){
+  .mbtn{font-size:calc(clamp(30px,3.1vw,46px) * max(var(--ofs,1),0.95));min-height:calc(104px * max(var(--ofs,1),0.95));padding:.25em .8em}
+  .olist{grid-template-columns:1fr 1fr;max-width:none}
+}

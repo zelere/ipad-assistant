@@ -49,6 +49,10 @@ const F=t=>{const f=t.flow||{};const arr=a=>Array.isArray(a)?a.filter(x=>typeof 
 const allItems=t=>{const f=F(t);return [...f.meds.map((x,i)=>({id:'g'+i,text:x,med:true})),...f.items.map((x,i)=>({id:'e'+i,text:x}))]};
 const medsLeft=(t,lg)=>F(t).meds.map((_,i)=>'g'+i).filter(i=>!(lg?.ticked||[]).includes(i));
 const MEAS={glucose:'vércukor',bp:'vérnyomás'};
+// Magas vérnyomás: ennél a felső vagy az alsó értéknél a család értesítést kap.
+const pad2=n=>String(n).padStart(2,'0');
+const BP_HIGH={sys:160,dia:100};
+const bpHigh=m=>m.kind==='bp'&&(m.v1>=BP_HIGH.sys||m.v2>=BP_HIGH.dia);
 const fmtMeas=m=>m.kind==='glucose'?`${String(m.v1).replace('.',',')} mmol/l`:`${m.v1}/${m.v2}`+(m.v3?`, pulzus ${m.v3}`:'');
 const todaysTasks=()=>{const d=new Date();return [...S.tasks].filter(([,t])=>onDay(t,d)).sort((a,b)=>toMin(a[1].time)-toMin(b[1].time))};
 function status(id,t){
@@ -205,6 +209,11 @@ async function closeTask(id,t,iso,alertKind,okText){
   S.logs.set(id,row);
   const saved=await write(()=>ok(sb.from('logs').upsert(row,{onConflict:'id',ignoreDuplicates:true})));
   if(saved&&alertKind)await raiseAlert(id,t,0,iso,alertKind);
+}
+async function bpAlert(m){
+  const d=new Date(m.at),id=`${m.date}_bp_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+  const saved=await write(()=>ok(sb.from('alerts').upsert({id,date:m.date,task_id:'bp',title:fmtMeas(m),time:`${pad2(d.getHours())}:${pad2(d.getMinutes())}`,priority:'high',count:0,at:m.at,kind:'bp_high'},{onConflict:'id',ignoreDuplicates:true})));
+  if(saved)sb.functions.invoke('notify',{body:{action:'alert',id}}).then(r=>{if(r.error)console.warn(r.error)});
 }
 async function raiseAlert(id,t,count,iso,kind){
   const logId=`${S.day}_${id}`+(kind==='meds'?'_m':'');
@@ -498,7 +507,9 @@ $('#mSave').addEventListener('click',async()=>{
   $('#mErr').textContent=err;if(err)return;
   const row={date:ymd(new Date()),kind:measKind,v1,v2:measKind==='bp'?v2:null,v3:measKind==='bp'?v3:null,by:isDisplay()?'A kijelzőn':(myName()||S.me),at:new Date().toISOString()};
   if(await write(()=>ok(sb.from('measurements').insert(row)))){
-    S.meas=[row,...S.meas];$('#meas').hidden=true;o_reset();say('Köszönöm, elmentettem.');reload('meas');
+    S.meas=[row,...S.meas];$('#meas').hidden=true;o_reset();reload('meas');
+    if(bpHigh(row)){say('Köszönöm, elmentettem. Ez az érték magas, ezért szóltam a családnak.');await bpAlert(row)}
+    else say('Köszönöm, elmentettem.');
   }
 });
 $('#addGlu').addEventListener('click',()=>openMeas('glucose'));
@@ -553,8 +564,8 @@ function renderFamily(){
     const open=!a.ack&&!a.resolved;
     const sub=a.resolved?`Végül elkészült (${esc(fmtIso(a.resolved_at))})`+(a.resolved_by?`, ${esc(a.resolved_by)}`:''):a.ack?`${esc(a.ack_by||'Valaki')} intézi (${esc(fmtIso(a.ack_at))} óta)`:'Még senki nem válaszolt';
     const IP={unplugged:'Az iPad nincs töltőn',battery_low:'Az iPad akkumulátora lemerülőben',offline:'Az iPad nem jelentkezik'};
-    const head=IP[a.kind]?IP[a.kind]:a.kind==='meds'?`${a.title}: a gyógyszerek nincsenek kipipálva`:a.kind==='nomotion'?`${a.title}: nem volt mozgás`:a.kind==='motion_missed'?`${a.title}: kimaradt, nem volt mozgás`:`${a.title}: nincs válasz`;
-    const meta=a.kind==='unplugged'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nincs töltőre dugva`:a.kind==='battery_low'?`${fmtDay(a.date)} · ${fmtT(a.time)}-kor 20% alá esett, és nincs töltőn`:a.kind==='offline'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nem jelentkezik: lemerült, kikapcsolt, bezárták az oldalt, vagy nincs internet`:a.kind==='meds'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nincs kipipálva minden gyógyszer · riasztás: ${fmtIso(a.at)}`:a.kind==='nomotion'||a.kind==='motion_missed'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nem érzékelt mozgást a kijelző · riasztás: ${fmtIso(a.at)}`:`${fmtDay(a.date)} · emlékeztető: ${fmtT(a.time)} · ${a.count}× jelent meg · riasztás: ${fmtIso(a.at)}`;
+    const head=IP[a.kind]?IP[a.kind]:a.kind==='bp_high'?`Magas vérnyomás: ${a.title}`:a.kind==='meds'?`${a.title}: a gyógyszerek nincsenek kipipálva`:a.kind==='nomotion'?`${a.title}: nem volt mozgás`:a.kind==='motion_missed'?`${a.title}: kimaradt, nem volt mozgás`:`${a.title}: nincs válasz`;
+    const meta=a.kind==='bp_high'?`${fmtDay(a.date)} · ${fmtT(a.time)}-kor mérve (riasztás ${BP_HIGH.sys}/${BP_HIGH.dia} felett)`:a.kind==='unplugged'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nincs töltőre dugva`:a.kind==='battery_low'?`${fmtDay(a.date)} · ${fmtT(a.time)}-kor 20% alá esett, és nincs töltőn`:a.kind==='offline'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nem jelentkezik: lemerült, kikapcsolt, bezárták az oldalt, vagy nincs internet`:a.kind==='meds'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nincs kipipálva minden gyógyszer · riasztás: ${fmtIso(a.at)}`:a.kind==='nomotion'||a.kind==='motion_missed'?`${fmtDay(a.date)} · ${fmtT(a.time)} óta nem érzékelt mozgást a kijelző · riasztás: ${fmtIso(a.at)}`:`${fmtDay(a.date)} · emlékeztető: ${fmtT(a.time)} · ${a.count}× jelent meg · riasztás: ${fmtIso(a.at)}`;
     return `<div class="card item alert ${open?'':'ok'}"><div><h3>${esc(head)}</h3><div class="meta">${esc(meta)}</div><div class="meta"><b>${sub}</b></div></div><div class="btns">${open?`<button type="button" data-ack="${esc(a.id)}">Intézem</button>`:''}</div></div>`;
   }).join(''):'<p class="note">Nincs riasztás. Ha egy emlékeztetőre a határig nem jön válasz, itt jelenik meg.</p>';
 
@@ -564,7 +575,7 @@ function renderFamily(){
   const power=dv?.charging===true?`töltőn (${fmtIso(dv.power_at)} óta)`:dv?.charging===false?(dv.low_at?`<b class="st-missed">lemerülőben, nincs töltőn</b>`:`<b class="st-missed">nincs töltőn (${fmtIso(dv.power_at)} óta)</b>`):'töltés: nincs adat (lásd lent: Az iPad töltésének figyelése)';
   $('#fIpad').innerHTML=`<h3>iPad</h3><div class="meta">${seenAgo===null?'A kijelző még nem jelentkezett. (Csak akkor jelentkezik, ha az iPaden a főképernyőn lévő ikonról indítod.)':seenAgo<10*60000?`<span class="st-done">Működik</span> (utoljára ${esc(fmtIso(dv.seen_at))}-kor jelentkezett)`:`<b class="st-missed">${esc(fmtIso(dv.seen_at))} óta nem jelentkezik</b>`} · ${power}</div>`;
   $('#fMotion').innerHTML=`<h3>Mozgás ma</h3><div class="meta"><b>${lm?`Először ${esc(fmtIso(m?.first_at||new Date(lm).toISOString()))}, utoljára ${esc(fmtIso(new Date(lm).toISOString()))}`:'Ma még nem érzékelt mozgást a kijelző.'}</b></div><div class="meta ${alive?'st-done':'st-missed'}">${alive?'A kamera most figyeli a mozgást.':`A kamera most ki van kapcsolva${m?.seen_at?` (utoljára ${esc(fmtIso(m.seen_at))}-kor futott)`:''}. Csak akkor kapcsol be, amikor egy emlékeztető mozgásra vár, ha a kijelzőn a „Mozgásérzékelés” automatikusra van állítva.`}</div>`;
-  $('#fMeas').innerHTML=S.meas.length?S.meas.slice(0,30).map(m=>`<div class="card item"><div><h3>${esc(cap(MEAS[m.kind]||m.kind))}: ${esc(fmtMeas(m))}</h3><div class="meta">${esc(fmtDay(m.date))}, ${esc(fmtIso(m.at))}${m.by?` · ${esc(m.by)}`:''}</div></div><div class="btns"></div></div>`).join(''):'<p class="note">Még nincs mérés. A kijelzőn a mérés gombokkal lehet beírni, vagy itt lent.</p>';
+  $('#fMeas').innerHTML=S.meas.length?S.meas.slice(0,30).map(m=>`<div class="card item"><div><h3>${esc(cap(MEAS[m.kind]||m.kind))}: ${bpHigh(m)?`<b class="st-missed">${esc(fmtMeas(m))} (magas)</b>`:esc(fmtMeas(m))}</h3><div class="meta">${esc(fmtDay(m.date))}, ${esc(fmtIso(m.at))}${m.by?` · ${esc(m.by)}`:''}</div></div><div class="btns"></div></div>`).join(''):'<p class="note">Még nincs mérés. A kijelzőn a mérés gombokkal lehet beírni, vagy itt lent.</p>';
   const tt=todaysTasks();
   $('#fToday').innerHTML=tt.length?tt.map(([id,t])=>{const st=status(id,t);const lgx=S.logs.get(id),its=allItems(t);const itl=its.length&&lgx?.count?`<div class="meta">${its.map(i=>`${(lgx.ticked||[]).includes(i.id)?'✓':'○'} ${esc(i.text)}`).join(' · ')}</div>`:'';
     return `<div class="card item"><div><h3>${esc(fmtWin(t))} · ${esc(t.title)}</h3><div class="meta st-${st.k}"><b>${esc(st.txt)}</b>${st.by?` · ${esc(st.by)}`:''}</div>${itl}</div><div class="btns">${st.k!=='done'&&trig(t)!=='nomotion'&&S.logs.get(id)?.outcome!=='skipped'?`<button type="button" class="ghost" data-done="${esc(id)}">Késznek jelölöm</button>`:''}</div></div>`}).join(''):'<p class="note">Mára nincs beállított emlékeztető.</p>';
@@ -758,7 +769,7 @@ function onAlerts(){
   if(fresh.length){
     alarmFor=fresh[0].id;
     const f=fresh[0];
-    $('#alarmText').textContent=f.kind==='unplugged'?`Az iPad ${fmtT(f.time)} óta nincs töltőn`:f.kind==='battery_low'?'Az iPad akkumulátora lemerülőben, és nincs töltőn':f.kind==='offline'?`Az iPad ${fmtT(f.time)} óta nem jelentkezik`:f.kind==='meds'?`${f.title}: a gyógyszerek még nincsenek kipipálva`:f.kind==='nomotion'||f.kind==='motion_missed'?`${f.title}: ${fmtT(f.time)} óta nem volt mozgás a kijelzőnél`:`${f.title} (${fmtT(f.time)}): nincs válasz a kijelzőn`;
+    $('#alarmText').textContent=f.kind==='bp_high'?`Magas vérnyomás: ${f.title} (${fmtT(f.time)}-kor mérve)`:f.kind==='unplugged'?`Az iPad ${fmtT(f.time)} óta nincs töltőn`:f.kind==='battery_low'?'Az iPad akkumulátora lemerülőben, és nincs töltőn':f.kind==='offline'?`Az iPad ${fmtT(f.time)} óta nem jelentkezik`:f.kind==='meds'?`${f.title}: a gyógyszerek még nincsenek kipipálva`:f.kind==='nomotion'||f.kind==='motion_missed'?`${f.title}: ${fmtT(f.time)} óta nem volt mozgás a kijelzőnél`:`${f.title} (${fmtT(f.time)}): nincs válasz a kijelzőn`;
     $('#alarm').hidden=false;startAlarm();
   }else if(!open.some(a=>a.id===alarmFor))silence();
 }
@@ -946,6 +957,7 @@ async function demoShow(i){
 }
 async function demoTick(){clock();await tick();renderDisplay();renderOverlay();renderMotion()}
 function demoNotice(a){
+  if(a.kind==='bp_high'){const el=$('#demoAlert');el.textContent=`${el.textContent?el.textContent+' ':''}Most a családtagok telefonja riasztást kapna: magas vérnyomás, ${a.title}.`;return}
   const what=a.kind==='meds'?'a gyógyszerek nincsenek kipipálva':a.kind==='nomotion'?'nem volt mozgás':a.kind==='motion_missed'?'nem volt mozgás, az emlékeztető kimaradt':'nem jött válasz a kijelzőn';
   const el=$('#demoAlert');el.textContent=`${el.textContent?el.textContent+' ':''}Most a családtagok telefonja riasztást kapna: „${a.title}”: ${what}.`;
 }

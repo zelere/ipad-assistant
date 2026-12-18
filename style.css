@@ -69,8 +69,8 @@ label small{font-weight:400;color:var(--mute);display:block}
 .obtns .big.alt{background:transparent;color:#fff}
 .obtns svg.tw{width:1em;height:1em}
 .obtns .sec{background:transparent;border-color:#ffffffaa;color:#fff;font-size:calc(clamp(20px,2.6vw,30px) * var(--ofs,1));border-radius:20px;min-height:calc(80px * var(--ofs,1));padding:.3em 1em}
-.omeas{display:flex;gap:14px;flex-wrap:wrap}.omeas:empty{display:none}
-.mbtn{background:#ffffff22;border-color:#ffffffcc;color:#fff;font-size:calc(clamp(20px,2.6vw,30px) * var(--ofs,1));border-radius:18px;min-height:calc(72px * var(--ofs,1));padding:.3em .9em;display:inline-flex;align-items:center;gap:.4em}
+.omeas{display:flex;gap:18px;flex-wrap:wrap}.omeas:empty{display:none}
+.mbtn{background:#ffffff22;border:3px solid #ffffffcc;color:#fff;font-size:calc(clamp(28px,2.7vw,40px) * max(var(--ofs,1),0.95));border-radius:22px;min-height:calc(96px * max(var(--ofs,1),0.95));padding:.3em 1em;display:inline-flex;align-items:center;gap:.4em}
 .mbtn.got{background:transparent;border-color:#ffffff66}
 .mbtn svg.tw,.ochk svg.tw{width:1em;height:1em}
 .olist{list-style:none;margin:0;padding:0;display:grid;gap:calc(10px * var(--ofs,1));max-width:900px}.olist:empty{display:none}
@@ -192,3 +192,4 @@ body.demo #toast{bottom:auto;top:20px}
 #meas .obtns{flex-wrap:nowrap;gap:12px;margin-top:0}
 #meas .obtns .big{font-size:clamp(26px,3vw,40px);padding:.25em .9em;min-height:80px}
 #meas .obtns .sec{font-size:clamp(20px,2.4vw,28px);min-height:80px;padding:.25em .8em}
+@media(orientation:portrait){.mbtn{font-size:calc(clamp(32px,4.2vw,48px) * max(var(--ofs,1),0.95));min-height:calc(104px * max(var(--ofs,1),0.95))}}

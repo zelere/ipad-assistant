@@ -94,12 +94,17 @@ const ring=t=>chime(t.priority==='high'?4:t.priority==='low'?1:2,t.priority==='h
 /* ---------- felolvasás (az iPad beépített magyar hangjával, ingyenes) ---------- */
 const TTS={ok:'speechSynthesis' in window,voice:null,unlocked:false,timer:null};
 const ttsOn=()=>TTS.ok&&isDisplay()&&store.get('tts')!=='0';
+// iPaden a bővített/prémium hang neve ugyanaz (pl. „Mariska”), a minőséget a voiceURI mutatja.
+const vq=v=>{const x=`${v.voiceURI} ${v.name}`;return /premium|prémium/i.test(x)?3:/enhanced|bővített|neural|natural|online/i.test(x)?2:1};
+const vLabel=v=>`${v.name.replace(/\s*\(.*\)\s*$/,'')}${['',' (alap)',' (bővített)',' (prémium)'][vq(v)]}`;
+const huVoices=()=>TTS.ok?speechSynthesis.getVoices().filter(v=>/^hu/i.test(v.lang)).sort((a,b)=>vq(b)-vq(a)):[];
 function pickVoice(){
   if(!TTS.ok)return;
-  const vs=speechSynthesis.getVoices().filter(v=>/^hu/i.test(v.lang));
-  TTS.voice=vs.find(v=>v.localService&&/enhanced|premium|prémium|bővített/i.test(v.name))||vs.find(v=>v.localService)||vs[0]||null;
+  const vs=huVoices(),want=store.get('ttsVoice');
+  TTS.voice=vs.find(v=>v.voiceURI===want)||vs[0]||null;
+  if(typeof ttsRender==='function')ttsRender();
 }
-if(TTS.ok){pickVoice();speechSynthesis.addEventListener?.('voiceschanged',pickVoice)}
+if(TTS.ok){pickVoice();speechSynthesis.addEventListener?.('voiceschanged',pickVoice);setTimeout(pickVoice,1000);setTimeout(pickVoice,4000)}
 // iPaden a felolvasás csak egy koppintás után indulhat el először; ezért az első érintésnél egy néma mondattal „feloldjuk”.
 function ttsUnlock(){
   if(!TTS.ok||TTS.unlocked)return;TTS.unlocked=true;
@@ -110,9 +115,9 @@ function speak(text,delay=0,force){
   clearTimeout(TTS.timer);
   TTS.timer=setTimeout(()=>{
     try{
-      speechSynthesis.cancel();
+      speechSynthesis.cancel();if(!TTS.voice)pickVoice();
       const u=new SpeechSynthesisUtterance(text);
-      u.lang=LOC;if(TTS.voice)u.voice=TTS.voice;u.rate=.9;u.pitch=1;u.volume=1;
+      u.lang=LOC;if(TTS.voice)u.voice=TTS.voice;u.rate=.95;u.pitch=1;u.volume=1;
       u.onstart=()=>$('#oSpeak').classList.add('on');
       u.onend=u.onerror=()=>$('#oSpeak').classList.remove('on');
       speechSynthesis.speak(u);
@@ -135,7 +140,19 @@ function overText(id){
   for(const k of f.measures)if(MEAS[k]&&!S.meas.find(x=>x.kind===k&&new Date(x.at).getTime()>=new Date(lg?.first_at||0).getTime()-3600000))parts.push(`Mérd meg a ${k==="bp"?"vérnyomásod":"vércukrod"}.`);
   return parts.join(' ');
 }
-const ttsRender=()=>{const b=$('#ttsBtn'),on=store.get('tts')!=='0';b.hidden=!TTS.ok;b.setAttribute('aria-pressed',on);b.textContent=`Felolvasás: ${on?'be':'ki'}`};
+function ttsRender(){
+  const b=$('#ttsBtn'),on=store.get('tts')!=='0';b.hidden=!TTS.ok;b.setAttribute('aria-pressed',on);b.textContent=`Felolvasás: ${on?'be':'ki'}`;
+  const vb=$('#voiceBtn'),n=huVoices().length;vb.hidden=!TTS.ok||!on;
+  vb.textContent=`Hang: ${TTS.voice?vLabel(TTS.voice):'alapértelmezett'}${n>1?` · ${n} közül`:''}`;
+}
+// Végiglépked az iPad magyar hangjain, és mindegyiket bemutatja; a választást megjegyzi.
+$('#voiceBtn').addEventListener('click',()=>{
+  ttsUnlock();const vs=huVoices();
+  if(!vs.length){toast('Az iPad nem ad magyar hangot ennek az oldalnak.');return}
+  const i=vs.findIndex(v=>v===TTS.voice||v.voiceURI===TTS.voice?.voiceURI);
+  TTS.voice=vs[(i+1)%vs.length];store.set('ttsVoice',TTS.voice.voiceURI);ttsRender();
+  speak('Jó reggelt! Ideje bevenni a reggeli gyógyszereket.',80,true);
+});
 $('#ttsBtn').addEventListener('click',()=>{
   const on=store.get('tts')==='0';store.set('tts',on?'1':'0');ttsRender();ttsUnlock();
   if(on)speak('A felolvasás bekapcsolva.',100);else hush();

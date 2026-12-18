@@ -23,7 +23,8 @@ const standalone=matchMedia('(display-mode: standalone)').matches||navigator.sta
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 
 const S={auth:'loading',me:'',tasks:new Map(),tasksReady:false,logs:new Map(),logsReady:false,day:null,programs:[],alerts:[],members:[],motion:null,meas:[],dev:null,conn:'connecting'};
-const hidden=new Map(); // feladat-azonosító -> eddig (ms) rejti el a „Később” ezen a kijelzőn
+const hidden=new Map();
+const linger=new Map(); // feladat-azonosító -> eddig (ms) marad a képernyőn a kipipált, kész emlékeztető // feladat-azonosító -> eddig (ms) rejti el a „Később” ezen a kijelzőn
 let sb=null;
 const DEMO=location.hash==='#demo';
 const view=()=>{
@@ -359,7 +360,15 @@ async function tickItem(id,item){
   const t=S.tasks.get(id),lg=S.logs.get(id);if(!t||!lg)return;
   const tk=new Set(lg.ticked||[]);tk.has(item)?tk.delete(item):tk.add(item);
   const ticked=[...tk],all=allItems(t).every(i=>tk.has(i.id));
-  if(all&&(F(t).answers==='done'||lg.phase==='answered'))return markDone(id,'A kijelzőn');
+  if(lg.done){
+    // A 30 másodperc alatt visszavett pipa újra nyitottá teszi az emlékeztetőt.
+    if((linger.get(id)||0)>Date.now()&&!all){linger.delete(id);await updLog(id,{done:false,done_at:null,done_by:null,ticked});}
+    return;
+  }
+  if(all&&(F(t).answers==='done'||lg.phase==='answered')){
+    linger.set(id,Date.now()+30000);setTimeout(()=>{renderOverlay()},30200);
+    return markDone(id,'A kijelzőn');
+  }
   await updLog(id,{ticked});
   if(!medsLeft(t,{ticked}).length&&lg.meds_alerted){
     const iso=new Date().toISOString();
@@ -374,6 +383,7 @@ async function answer(id,act){
     if(allItems(t).every(i=>(lg.ticked||[]).includes(i.id)))return markDone(id,'A kijelzőn');
     await updLog(id,{phase:'answered',next_at:null});
   };
+  if(act==='close'){linger.delete(id);renderOverlay();return}
   if(act==='done')return markDone(id,'A kijelzőn');
   if(act==='later'){const base=lg.alerted?now:new Date(lg.last_at||now).getTime();hidden.set(id,Math.max(now+60000,base+repMs(t)));renderOverlay();return}
   if(act==='notyet'){say(`Rendben, ${f.later_min} perc múlva újra szólok.`);return updLog(id,{next_at:inMin(f.later_min)})}
@@ -389,7 +399,7 @@ async function answer(id,act){
 let curOver=null;
 function dueList(){
   const now=Date.now();
-  return todaysTasks().filter(([id])=>{const lg=S.logs.get(id);return lg&&lg.count>0&&!lg.done&&!((hidden.get(id)||0)>now)&&!(lg.next_at&&new Date(lg.next_at).getTime()>now)})
+  return todaysTasks().filter(([id])=>{const lg=S.logs.get(id);return lg&&lg.count>0&&(!lg.done||(linger.get(id)||0)>now)&&!((hidden.get(id)||0)>now)&&!(lg.next_at&&new Date(lg.next_at).getTime()>now)})
     .sort((a,b)=>(PRI[b[1].priority]||2)-(PRI[a[1].priority]||2)||toMin(a[1].time)-toMin(b[1].time));
 }
 function renderOverlay(){
@@ -415,7 +425,8 @@ function renderOverlay(){
   const listHtml=items.map(i=>`<li><button type="button" class="ochk${tk.has(i.id)?' on':''}" data-tick="${i.id}" aria-pressed="${tk.has(i.id)}"><span class="box">${tk.has(i.id)?TICK_W:''}</span>${esc(i.text)}</button></li>`).join('');
   const B=(act,txt,cls)=>`<button type="button" class="${cls}" data-act="${act}">${txt}</button>`;
   let btns;
-  if(fu||(phase==='main'&&f.answers==='yesno'))btns=B('yes',`${TICK_W} Igen`,'big')+B('no','Nem','big alt');
+  if(olg?.done)btns=`<p class="oall">${TICK_W} Minden kész, ügyes vagy!</p>`+B('close','Bezárás','sec');
+  else if(fu||(phase==='main'&&f.answers==='yesno'))btns=B('yes',`${TICK_W} Igen`,'big')+B('no','Nem','big alt');
   else if(phase==='main'&&f.answers==='meal')btns=B('eat','Megyek, eszem valamit','big')+B('notyet','Még nem vagyok éhes, később eszem','sec');
   else btns=B('done',`${TICK_W} Kész`,'big')+B('later','Később','sec');
   const html=`<div class="omeas">${measHtml}</div><ul class="olist">${listHtml}</ul><div class="obtns">${btns}</div>`;
@@ -439,16 +450,41 @@ $('#over').addEventListener('click',e=>{
 });
 
 /* ---------- mérések beírása a kijelzőn ---------- */
-let measKind=null;
+// Saját, számológépszerű számbillentyűzet: így nem ugrik fel az iPad billentyűzete.
+let measKind=null,MK={f:[],v:{},a:0};
 function openMeas(kind){
   measKind=kind;
+  MK={a:0,v:{v1:'',v2:'',v3:''},f:kind==='glucose'
+    ?[{k:'v1',l:'Vércukor',u:'mmol/l',dec:true}]
+    :[{k:'v1',l:'Felső',u:'Hgmm'},{k:'v2',l:'Alsó',u:'Hgmm'},{k:'v3',l:'Pulzus',u:'nem kötelező'}]};
   $('#mTitle').textContent=kind==='glucose'?'Mennyi lett a vércukrod?':'Mekkora lett a vérnyomásod?';
-  $('#mFields').innerHTML=kind==='glucose'
-    ?'<label for="mv1">Vércukor (mmol/l)<input id="mv1" inputmode="decimal" autocomplete="off" placeholder="6,4"></label>'
-    :'<div class="grid"><label for="mv1">Felső érték<input id="mv1" inputmode="numeric" autocomplete="off" placeholder="130"></label><label for="mv2">Alsó érték<input id="mv2" inputmode="numeric" autocomplete="off" placeholder="80"></label><label for="mv3">Pulzus<small>Nem kötelező</small><input id="mv3" inputmode="numeric" autocomplete="off" placeholder="72"></label></div>';
-  $('#mErr').textContent='';$('#meas').hidden=false;$('#mv1').focus();
+  $('#meas').classList.toggle('bp',kind==='bp');
+  $('#mErr').textContent='';renderPad();$('#meas').hidden=false;
 }
-const num=id=>{const v=($('#'+id)?.value||'').trim().replace(',','.');return v===''?null:+v};
+function renderPad(){
+  $('#mFields').innerHTML=`<div class="mvals">${MK.f.map((f,i)=>`<button type="button" class="mval${i===MK.a?' on':''}" data-f="${i}" aria-label="${f.l}: ${MK.v[f.k]||'üres'}"><span class="ml">${f.l}</span><span class="mv">${MK.v[f.k]?esc(MK.v[f.k]):'<span class="ph">–</span>'}</span><span class="mu">${f.u}</span></button>`).join('')}</div>`;
+}
+function padKey(k){
+  const f=MK.f[MK.a];if(!f)return;let c=MK.v[f.k];
+  if(/^\d$/.test(k)){
+    if(f.dec){const [a,b]=c.split(',');if(b!==undefined?b.length>=1:a.length>=2)return;c+=k}
+    else{if(c.length>=3)return;c+=k}
+    MK.v[f.k]=c;
+    if(!f.dec&&c.length===3&&MK.a<MK.f.length-1)MK.a++;
+  }else if(k===','){if(f.dec&&c&&!c.includes(','))MK.v[f.k]=c+','}
+  else if(k==='back'){if(!c&&MK.a>0)MK.a--;else MK.v[f.k]=c.slice(0,-1)}
+  else if(k==='next'){MK.a=(MK.a+1)%MK.f.length}
+  $('#mErr').textContent='';renderPad();
+}
+$('#mFields').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b){MK.a=+b.dataset.f;renderPad()}});
+$('#mPad').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)padKey(b.dataset.k)});
+document.addEventListener('keydown',e=>{
+  if($('#meas').hidden)return;
+  if(/^\d$/.test(e.key))padKey(e.key);else if(e.key===','||e.key==='.')padKey(',');
+  else if(e.key==='Backspace')padKey('back');else if(e.key==='Tab'){e.preventDefault();padKey('next')}
+  else if(e.key==='Enter')$('#mSave').click();else if(e.key==='Escape')$('#mCancel').click();
+});
+const num=id=>{const v=(MK.v[id.replace(/^m/,'')]||'').replace(',','.');return v===''||v==='.'?null:+v};
 $('#mCancel').addEventListener('click',()=>{$('#meas').hidden=true});
 $('#mSave').addEventListener('click',async()=>{
   const v1=num('mv1'),v2=num('mv2'),v3=num('mv3'),bad=x=>x===null||!isFinite(x);
@@ -591,6 +627,30 @@ async function ack(id){
 
 /* emlékeztető űrlap */
 $('#f-days').innerHTML=[1,2,3,4,5,6,0].map(d=>`<label for="f-d${d}"><input type="checkbox" id="f-d${d}" checked> ${DAYS[d]}</label>`).join('');
+/* 24 órás időválasztó: a telefon saját (esetleg AM/PM) időválasztója helyett óra és perc lista */
+function initTimePickers(){
+  for(const w of document.querySelectorAll('.tp')){
+    const id=w.dataset.for,opt=w.dataset.opt==='1';
+    const h=[...Array(24)].map((_,i)=>`<option value="${pad(i)}">${pad(i)}</option>`).join(''),m=[...Array(60)].map((_,i)=>`<option value="${pad(i)}">${pad(i)}</option>`).join('');
+    w.innerHTML=`<select id="${id}-h" aria-label="óra">${opt?'<option value="">--</option>':''}${h}</select><span aria-hidden="true">:</span><select id="${id}-m" aria-label="perc">${opt?'<option value="">--</option>':''}${m}</select>`;
+    const sh=w.querySelector(`#${id}-h`),sm=w.querySelector(`#${id}-m`),hid=$('#'+id);
+    const upd=()=>{
+      if(sh.value&&!sm.value)sm.value='00';
+      if(!sh.value&&sm.value)sm.value='';
+      hid.value=sh.value?`${sh.value}:${sm.value}`:'';
+      hid.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    sh.addEventListener('change',upd);sm.addEventListener('change',upd);
+  }
+  tpSync();
+}
+function tpSync(){
+  for(const w of document.querySelectorAll('.tp')){
+    const id=w.dataset.for,[h,m]=($('#'+id).value||'').split(':');
+    $(`#${id}-h`).value=h||'';$(`#${id}-m`).value=m||'';
+  }
+}
+initTimePickers();
 function formMode(){
   const k=$('#f-trig').value,u=$('#f-until').value;
   $('#f-time-l').textContent=k==='time'?'Időpont':'Ettől';
@@ -605,7 +665,7 @@ function formMode(){
   $('#f-alertmin-w').hidden=!$('#f-meds').value.trim();
 }
 function explain(){
-  formMode();
+  formMode();tpSync();
   const k=$('#f-trig').value,r=Math.max(1,+$('#f-rep').value||10),l=Math.min(10,Math.max(1,+$('#f-lim').value||3)),t=$('#f-time').value||'09:00',u=$('#f-until').value;
   const al=$('#f-alert').checked;
   if(k==='nomotion'){$('#f-explain').textContent=u?`Ha ${fmtT(t)} és ${fmtT(u)} között a kijelző nem érzékel mozgást, ${fmtT(u)}-kor riasztást kapnak a családtagok telefonjai. Ha közben van mozgás, nincs riasztás.`:'Add meg, meddig várjon mozgásra.';return}
@@ -621,7 +681,7 @@ function explain(){
   $('#f-explain').textContent=`Ha senki nem nyomja meg a Kész gombot, az emlékeztető ekkor jelenik meg: ${shows.join(', ')}`+(al?`. ${at(l*r)}-kor riasztást kapnak a családtagok telefonjai.`:'.');
 }
 for(const id of ['f-rep','f-lim','f-time','f-alert','f-trig','f-until','f-fb','f-ans','f-meds'])$('#'+id).addEventListener('input',explain);
-function resetForm(){$('#taskForm').reset();$('#f-more').open=false;$('#f-trig').value='time';$('#f-until').value='';$('#f-fb').value='none';$('#f-id').value='';$('#formTitle').textContent='Új emlékeztető';$('#f-cancel').hidden=true;$('#ferr').textContent='';explain()}
+function resetForm(){$('#taskForm').reset();$('#f-time').value='09:00';$('#f-more').open=false;$('#f-trig').value='time';$('#f-until').value='';$('#f-fb').value='none';$('#f-id').value='';$('#formTitle').textContent='Új emlékeztető';$('#f-cancel').hidden=true;$('#ferr').textContent='';explain()}
 function editTask(id){
   const t=S.tasks.get(id);if(!t)return;
   $('#f-id').value=id;$('#f-title').value=t.title||'';$('#f-time').value=t.time||'09:00';$('#f-note').value=t.note||'';
@@ -669,7 +729,7 @@ $('#progForm').addEventListener('submit',async e=>{
   const row={date:$('#p-date').value,time:$('#p-time').value,title:$('#p-title').value.trim(),note:$('#p-note').value.trim()};
   const err=!row.title?'Írd be, mi lesz.':!row.date?'Válassz dátumot.':row.date<ymd(new Date())?'Mai vagy későbbi napot válassz.':'';
   $('#perr').textContent=err;if(err)return;
-  if(await write(()=>ok(sb.from('programs').insert(row)))){$('#p-title').value='';$('#p-note').value='';$('#p-time').value='';reload('day')}
+  if(await write(()=>ok(sb.from('programs').insert(row)))){$('#p-title').value='';$('#p-note').value='';$('#p-time').value='';tpSync();reload('day')}
   else $('#perr').textContent='Nem sikerült menteni.';
 });
 

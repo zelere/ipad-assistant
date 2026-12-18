@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 
@@ -114,10 +114,18 @@
 </div>
 <div id="meas" hidden role="dialog" aria-modal="true" aria-labelledby="mTitle">
   <div class="mbox">
-    <h2 id="mTitle"></h2>
-    <div id="mFields"></div>
-    <p id="mErr" role="alert"></p>
-    <div class="obtns"><button type="button" class="big" id="mSave">Mentés</button><button type="button" class="sec" id="mCancel">Mégse</button></div>
+    <div class="mleft">
+      <h2 id="mTitle"></h2>
+      <div id="mFields"></div>
+      <p id="mErr" role="alert"></p>
+      <div class="obtns"><button type="button" class="big" id="mSave">Mentés</button><button type="button" class="sec" id="mCancel">Mégse</button></div>
+    </div>
+    <div id="mPad" class="pad" role="group" aria-label="Számbillentyűzet">
+      <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+      <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+      <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+      <button type="button" data-k="," class="k-comma" aria-label="tizedesvessző">,</button><button type="button" data-k="next" class="k-next">Tovább</button><button type="button" data-k="0">0</button><button type="button" data-k="back" aria-label="Törlés">⌫</button>
+    </div>
   </div>
 </div>
 <button id="soundhint" type="button" hidden>Koppints ide, hogy szóljon az emlékeztető hangja</button>
@@ -185,8 +193,8 @@
         <select id="f-trig"><option value="time">Pontos időpontban</option><option value="motion">Amikor mozgást érzékel a kijelző</option><option value="nomotion">Ha nincs mozgás: riasztás a családnak</option></select></label>
       <div class="grid" style="margin-top:14px">
         <label for="f-title"><span id="f-title-l">Mit kell tenni</span> <input id="f-title" maxlength="100" placeholder="Vedd be a kék gyógyszert"></label>
-        <label for="f-time"><span id="f-time-l">Időpont</span><input id="f-time" type="time" value="09:00"></label>
-        <label for="f-until" id="f-until-w" hidden>Eddig<small id="f-until-s"></small><input id="f-until" type="time"></label>
+        <label for="f-time-h"><span id="f-time-l">Időpont</span><input id="f-time" type="hidden" value="09:00"><span class="tp" data-for="f-time"></span></label>
+        <label for="f-until-h" id="f-until-w" hidden>Eddig<small id="f-until-s"></small><input id="f-until" type="hidden" value=""><span class="tp" data-for="f-until" data-opt="1"></span></label>
       </div>
       <label for="f-fb" id="f-fb-w" style="margin-top:14px" hidden>Ha eddig nem volt mozgás
         <select id="f-fb"><option value="none">Aznap kimarad</option><option value="show">Akkor is megjelenik</option><option value="alert">Riasztás a családnak</option></select></label>
@@ -237,7 +245,7 @@
       <h3 style="font-size:21px;margin-bottom:12px">Program hozzáadása</h3>
       <div class="grid">
         <label for="p-date">Dátum<input id="p-date" type="date"></label>
-        <label for="p-time">Időpont<small>Egész napos programnál hagyd üresen.</small><input id="p-time" type="time"></label>
+        <label for="p-time-h">Időpont<small>Egész napos programnál hagyd üresen.</small><input id="p-time" type="hidden" value=""><span class="tp" data-for="p-time" data-opt="1"></span></label>
       </div>
       <label for="p-title" style="margin-top:14px">Mi lesz<input id="p-title" maxlength="80" placeholder="Anna jön látogatóba"></label>
       <label for="p-note" style="margin-top:14px">Részletek<small>Nem kötelező.</small><input id="p-note" maxlength="140" placeholder="Ebédet hoz"></label>
@@ -296,8 +304,8 @@
 </div>
 <div id="toast" hidden role="status"></div>
 
-<script src="config.js?v=12"></script>
+<script src="config.js?v=14"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

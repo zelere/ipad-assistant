@@ -78,10 +78,21 @@ label small{font-weight:400;color:var(--mute);display:block}
 .ochk .box{flex:none;width:1.3em;height:1.3em;border:3px solid #fff;border-radius:.25em;display:grid;place-items:center}
 .ochk.on{background:#ffffff2a}.ochk.on .box{background:#fff;color:#22663a}
 #meas{position:fixed;inset:0;z-index:12;background:#000a;display:grid;place-items:center;padding:20px}
-#meas .mbox{background:var(--bluebg);color:#fff;border-radius:24px;padding:clamp(20px,4vw,40px);width:min(760px,100%);display:grid;gap:18px}
+#meas .mbox{background:var(--bluebg);color:#fff;border-radius:24px;padding:clamp(18px,3vw,36px);width:min(1000px,100%);max-height:100%;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:center}
+#meas .mleft{display:grid;gap:16px}
+@media(max-width:700px),(orientation:portrait){#meas .mbox{grid-template-columns:1fr}}
 #meas h2{font-size:clamp(30px,4.4vw,52px)}
 #meas label{font-size:22px;color:#fff}#meas label small{color:#ffffffcc}
-#meas input{font-size:40px;min-height:76px;background:#fff;color:#1a1a1f;border-color:#fff}
+.mvals{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px}
+.mval{display:grid;gap:2px;justify-items:start;text-align:start;background:#fff;color:#1a1a1f;border:4px solid #fff;border-radius:18px;padding:10px 14px;min-height:0}
+.mval.on{border-color:var(--sun);box-shadow:0 0 0 3px var(--sun)}
+.mval .ml{font-size:18px}.mval .mu{font-size:15px;color:#5b5b66}
+.mval .mv{font-size:clamp(40px,5vw,60px);line-height:1.1}.mval .ph{color:#b9b9c2}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pad button{font-size:clamp(30px,4vw,44px);min-height:clamp(64px,9vh,88px);background:#ffffff1f;border-color:#ffffff66;color:#fff;border-radius:18px}
+.pad button:active{background:#ffffff55}
+.pad .k-next{font-size:clamp(20px,2.4vw,26px)}
+#meas:not(.bp) .k-next,#meas.bp .k-comma{display:none}
 #mErr{color:#ffd9d6;font-weight:700;font-size:20px;margin:0;min-height:1.2em}
 #toast.big{font-size:clamp(24px,3vw,36px);padding:20px 30px;border-radius:20px;top:24px;bottom:auto}
 .more summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
@@ -171,3 +182,8 @@ body.demo #over,body.demo #display{padding-bottom:130px}
 body.demo #toast{bottom:auto;top:20px}
 /* a tablet nézetben minden szöveg félkövér */
 #display,#display *,#over,#over *,#meas,#meas *,#demoBar,#demoBar *{font-weight:700}
+.tp{display:flex;align-items:center;gap:6px}
+.tp select{width:auto;min-width:4.4em;font-variant-numeric:tabular-nums}
+.tp span{font-weight:700;font-size:20px}
+.oall{margin:0;font-size:clamp(28px,4vw,48px);display:inline-flex;align-items:center;gap:.4em;align-self:center}
+.oall svg.tw{width:1em;height:1em}

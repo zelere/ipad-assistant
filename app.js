@@ -465,7 +465,21 @@ function renderDisplay(){
   $('#dTom').innerHTML=tm.map(prow).join('');
   const tt=todaysTasks().filter(([id,t])=>trig(t)!=='nomotion'&&S.logs.get(id)?.outcome!=='skipped'&&S.logs.get(id)?.outcome!=='no_motion');
   $('#dRem').innerHTML=tt.length?tt.map(([id,t])=>{const st=status(id,t),lg=S.logs.get(id);const tm=lg?.count&&trig(t)!=='time'?fmtIso(lg.first_at):fmtT(t.time);return `<li class="${st.k==='done'?'done':st.k==='showing'?'now':''}"><span class="t">${esc(tm)}</span><span class="what">${esc(t.title)}${trig(t)==='motion'&&!lg?'<br><span class="s">Amikor erre jársz</span>':''}</span>${st.k==='done'?TICK:'<span></span>'}</li>`}).join(''):'<li class="empty" style="display:block">Mára nincs emlékeztető.</li>';
+  fitDisplay(tm.length>0);
 }
+// Ha nem fér ki a nap, előbb kisebb betű, aztán eltűnik a holnap, aztán még kisebb betű, végül a kész emlékeztetők.
+function fitDisplay(hasTomorrow){
+  const ds=$('.dayside');if(!ds||!isDisplay())return;
+  ds.classList.remove('hide-done');$('#dTomorrowWrap').hidden=!hasTomorrow;
+  const over=()=>ds.scrollHeight>ds.clientHeight+1;
+  const tryFs=(from,to)=>{for(let f=from;f>=to-0.001;f-=0.05){ds.style.setProperty('--fs',f.toFixed(2));if(!over())return true}return false};
+  if(tryFs(1,0.8))return;
+  $('#dTomorrowWrap').hidden=true;
+  if(tryFs(0.8,0.6))return;
+  ds.classList.add('hide-done');
+  tryFs(0.8,0.6);
+}
+addEventListener('resize',()=>{if(isDisplay())renderDisplay()});
 function clock(){
   const d=new Date();
   $('#clock').textContent=`${d.getHours()}:${pad(d.getMinutes())}`;
@@ -798,6 +812,7 @@ function render(){
 function route(){
   const v=view();
   for(const s of document.querySelectorAll('[data-view]'))s.hidden=s.dataset.view!==v;
+  document.documentElement.classList.toggle('kiosk',v==='display');
   $('#soundhint').hidden=true;
   if(v==='display'||v==='family')store.set('view',v);
   if(v!=='family')stopLoop();
@@ -807,6 +822,10 @@ function route(){
   if(v==='family'){onAlerts();pushState()}
   scrollTo(0,0);
 }
+// A fali kijelző nem görgethető és nem nagyítható; csak a teljes képernyős emlékeztető görgethető, ha nem fér ki.
+const kiosk=()=>document.documentElement.classList.contains('kiosk');
+document.addEventListener('touchmove',e=>{if(kiosk()&&!e.target.closest('#over,#meas'))e.preventDefault()},{passive:false});
+for(const ev of ['gesturestart','gesturechange'])document.addEventListener(ev,e=>{if(kiosk())e.preventDefault()});
 addEventListener('hashchange',()=>{if(/access_token|error_description/.test(location.hash))return;route()});
 setInterval(()=>{if(isDisplay()){clock();renderDisplay();renderOverlay();renderMotion()}},5000);
 setInterval(tick,15000);

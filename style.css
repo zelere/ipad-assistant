@@ -38,10 +38,12 @@ label small{font-weight:400;color:var(--mute);display:block}
 .dtools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .dtools button{background:transparent;border-color:#ffffff88;color:#fff;font-size:16px}
 #dconn{font-size:14px;opacity:.8}
-.dayside{padding:clamp(20px,3.5vw,44px);display:flex;flex-direction:column;gap:28px}
-.dayside h2{font-size:clamp(24px,2.8vw,34px);margin-bottom:10px}
+.dayside{padding:clamp(20px,3.5vw,44px);display:flex;flex-direction:column;gap:calc(28px * var(--fs,1))}
+.dayside h2{font-size:calc(clamp(24px,2.8vw,34px) * var(--fs,1));margin-bottom:calc(10px * var(--fs,1))}
 .rows{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.rows li{display:grid;grid-template-columns:5em minmax(0,1fr) auto;gap:14px;align-items:center;background:var(--card);border:2px solid var(--line);border-radius:16px;padding:14px 18px;font-size:clamp(20px,2.3vw,28px)}
+.rows li{display:grid;grid-template-columns:5em minmax(0,1fr) auto;gap:14px;align-items:center;background:var(--card);border:2px solid var(--line);border-radius:16px;padding:calc(14px * var(--fs,1)) 18px;font-size:calc(clamp(20px,2.3vw,28px) * var(--fs,1))}
+.dayside .rows{gap:calc(10px * var(--fs,1))}
+.dayside.hide-done .rows li.done{display:none}
 .rows .t{font-weight:700;color:var(--blue)}
 .rows .s{font-size:.75em;color:var(--mute)}
 .rows li.done{opacity:.6}
@@ -149,3 +151,8 @@ form .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .devurl{display:grid;gap:6px}
 .devurl code{font-size:13px;overflow-wrap:anywhere;background:var(--bg);border:2px solid var(--line);border-radius:8px;padding:6px 8px}
 .devurl button{justify-self:start}
+/* fali kijelző: nem görgethető, nem nagyítható */
+html.kiosk,html.kiosk body{height:100%;overflow:hidden;overscroll-behavior:none;touch-action:manipulation}
+html.kiosk #display{height:100vh;height:100dvh;min-height:0;overflow:hidden}
+html.kiosk .dayside{overflow:hidden}
+#over{overscroll-behavior:contain}

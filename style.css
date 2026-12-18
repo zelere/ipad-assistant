@@ -55,25 +55,26 @@ label small{font-weight:400;color:var(--mute);display:block}
 @media(max-width:760px){#display{grid-template-columns:1fr}}
 
 /* teljes képernyős emlékeztető */
-#over{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:center;gap:clamp(16px,3vh,32px);padding:clamp(24px,6vw,80px);background:var(--bluebg);color:#fff}
+#over{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:flex-start;gap:calc(clamp(16px,3vh,32px) * var(--ofs,1));padding:calc(clamp(24px,6vw,80px) * var(--ofs,1));background:var(--bluebg);color:#fff}
 #over.high{background:var(--red)}
 #over.low{background:#30475e}
-#oTime{font-size:clamp(22px,3vw,36px);opacity:.9}
-#oTitle{font-size:clamp(48px,9vw,120px);font-weight:700;line-height:1.02;overflow-wrap:anywhere}
-#oTitle.long{font-size:clamp(36px,5.6vw,76px)}
-#oNote{font-size:clamp(24px,3.4vw,44px);max-width:30ch;opacity:.95}
+#oTime{font-size:calc(clamp(22px,3vw,36px) * var(--ofs,1));opacity:.9;margin-top:auto}
+#oMore{margin-bottom:auto}
+#oTitle{font-size:calc(clamp(48px,9vw,120px) * var(--ofs,1));font-weight:700;line-height:1.02;overflow-wrap:anywhere}
+#oTitle.long{font-size:calc(clamp(36px,5.6vw,76px) * var(--ofs,1))}
+#oNote{font-size:calc(clamp(24px,3.4vw,44px) * var(--ofs,1));max-width:30ch;opacity:.95}
 .obtns{display:flex;gap:20px;flex-wrap:wrap;margin-top:8px}
 #over{overflow-y:auto}
-.obtns .big{background:#fff;color:#1a1a1f;border-color:#fff;font-size:clamp(28px,4.2vw,52px);padding:.3em 1.1em;border-radius:24px;min-height:96px;display:inline-flex;align-items:center;gap:.4em}
+.obtns .big{background:#fff;color:#1a1a1f;border-color:#fff;font-size:calc(clamp(28px,4.2vw,52px) * var(--ofs,1));padding:.3em 1.1em;border-radius:24px;min-height:calc(96px * var(--ofs,1));display:inline-flex;align-items:center;gap:.4em}
 .obtns .big.alt{background:transparent;color:#fff}
 .obtns svg.tw{width:1em;height:1em}
-.obtns .sec{background:transparent;border-color:#ffffffaa;color:#fff;font-size:clamp(20px,2.6vw,30px);border-radius:20px;min-height:80px;padding:.3em 1em}
+.obtns .sec{background:transparent;border-color:#ffffffaa;color:#fff;font-size:calc(clamp(20px,2.6vw,30px) * var(--ofs,1));border-radius:20px;min-height:calc(80px * var(--ofs,1));padding:.3em 1em}
 .omeas{display:flex;gap:14px;flex-wrap:wrap}.omeas:empty{display:none}
-.mbtn{background:#ffffff22;border-color:#ffffffcc;color:#fff;font-size:clamp(20px,2.6vw,30px);border-radius:18px;min-height:72px;padding:.3em .9em;display:inline-flex;align-items:center;gap:.4em}
+.mbtn{background:#ffffff22;border-color:#ffffffcc;color:#fff;font-size:calc(clamp(20px,2.6vw,30px) * var(--ofs,1));border-radius:18px;min-height:calc(72px * var(--ofs,1));padding:.3em .9em;display:inline-flex;align-items:center;gap:.4em}
 .mbtn.got{background:transparent;border-color:#ffffff66}
 .mbtn svg.tw,.ochk svg.tw{width:1em;height:1em}
-.olist{list-style:none;margin:0;padding:0;display:grid;gap:10px;max-width:900px}.olist:empty{display:none}
-.ochk{width:100%;display:flex;align-items:center;gap:.6em;text-align:start;background:#ffffff14;border-color:#ffffff88;color:#fff;font-size:clamp(24px,3.2vw,40px);border-radius:18px;min-height:80px;padding:.25em .6em}
+.olist{list-style:none;margin:0;padding:0;display:grid;gap:calc(10px * var(--ofs,1));max-width:900px}.olist:empty{display:none}
+.ochk{width:100%;display:flex;align-items:center;gap:.6em;text-align:start;background:#ffffff14;border-color:#ffffff88;color:#fff;font-size:calc(clamp(24px,3.2vw,40px) * var(--ofs,1));border-radius:18px;min-height:calc(80px * var(--ofs,1));padding:.25em .6em}
 .ochk .box{flex:none;width:1.3em;height:1.3em;border:3px solid #fff;border-radius:.25em;display:grid;place-items:center}
 .ochk.on{background:#ffffff2a}.ochk.on .box{background:#fff;color:#22663a}
 #meas{position:fixed;inset:0;z-index:12;background:#000a;display:grid;place-items:center;padding:20px}
@@ -156,3 +157,17 @@ html.kiosk,html.kiosk body{height:100%;overflow:hidden;overscroll-behavior:none;
 html.kiosk #display{height:100vh;height:100dvh;min-height:0;overflow:hidden}
 html.kiosk .dayside{overflow:hidden}
 #over{overscroll-behavior:contain}
+/* bemutató */
+.demoLink{color:#fff;font-size:16px;font-weight:700;border:2px solid #ffffff88;border-radius:12px;padding:8px 16px;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+#demoBar{position:fixed;left:0;right:0;bottom:0;z-index:13;background:#1a1a1f;color:#fff;padding:12px 20px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;box-shadow:0 -4px 20px #0006}
+#demoBar .dtxt{flex:1 1 380px}
+#demoCap{margin:0;font-size:19px}
+#demoAlert{margin:4px 0 0;font-size:18px;color:var(--sun)}
+#demoAlert:empty{display:none}
+#demoBar .dbtns{display:flex;gap:10px;flex-wrap:wrap}
+#demoBar button{background:var(--sun);border-color:var(--sun);color:#1a1a1f;font-size:18px;min-height:52px}
+#demoBar button.ghost{background:transparent;color:#fff;border-color:#ffffff88}
+body.demo #over,body.demo #display{padding-bottom:130px}
+body.demo #toast{bottom:auto;top:20px}
+/* a tablet nézetben minden szöveg félkövér */
+#display,#display *,#over,#over *,#meas,#meas *,#demoBar,#demoBar *{font-weight:700}

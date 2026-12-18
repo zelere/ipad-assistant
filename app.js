@@ -25,8 +25,10 @@ const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform===
 const S={auth:'loading',me:'',tasks:new Map(),tasksReady:false,logs:new Map(),logsReady:false,day:null,programs:[],alerts:[],members:[],motion:null,meas:[],dev:null,conn:'connecting'};
 const hidden=new Map(); // feladat-azonosító -> eddig (ms) rejti el a „Később” ezen a kijelzőn
 let sb=null;
+const DEMO=location.hash==='#demo';
 const view=()=>{
   if(S.auth!=='in')return S.auth;
+  if(DEMO)return 'display';
   const v=location.hash.slice(1);return ['display','family'].includes(v)?v:'home';
 };
 const isDisplay=()=>view()==='display';
@@ -282,7 +284,7 @@ function onMotion(){
   renderMotion();tick();
 }
 // A kamera csak akkor fut, amikor egy mai emlékeztető éppen mozgásra vár; az észlelés után kikapcsol.
-const motionAllowed=()=>store.get('motion')==='1';
+const motionAllowed=()=>!DEMO&&store.get('motion')==='1';
 function waiting(){
   if(!S.tasksReady||!S.logsReady||S.day!==today())return {now:false,next:null};
   const n=new Date(),nm=n.getHours()*60+n.getMinutes();let now=false,next=null;
@@ -323,7 +325,7 @@ document.addEventListener('visibilitychange',()=>{if(isDisplay())motionSync()});
 let lastHb=0;
 async function heartbeat(force){
   // Csak a főképernyőről indított kijelző (az iPad) jelentkezik, hogy egy telefonon megnyitott kijelző-nézet ne okozzon téves riasztást.
-  if(!isDisplay()||!sb||document.hidden||!standalone)return;
+  if(DEMO||!isDisplay()||!sb||document.hidden||!standalone)return;
   if(!force&&Date.now()-lastHb<5*60000)return;
   lastHb=Date.now();const iso=new Date().toISOString();
   try{
@@ -420,8 +422,15 @@ function renderOverlay(){
   if(html!==o._last){o._last=html;$('#oBody').innerHTML=html}
   $('#oMore').textContent=due.length>1?`Utána még ${due.length-1} emlékeztető következik`:'';
   const wasHidden=o.hidden;o.hidden=false;
+  fitOverlay();
   if(wasHidden)o.querySelector('.obtns button')?.focus({preventScroll:true});
 }
+// Ha az emlékeztető nem fér ki a képernyőre, arányosan kisebb lesz (legfeljebb 55%-ig).
+function fitOverlay(){
+  const o=$('#over');if(o.hidden)return;
+  for(let f=1;f>=0.549;f-=0.05){o.style.setProperty('--ofs',f.toFixed(2));if(o.scrollHeight<=o.clientHeight+1)return}
+}
+addEventListener('resize',fitOverlay);
 $('#over').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||!curOver)return;
   if(b.dataset.act)answer(curOver,b.dataset.act);
@@ -792,6 +801,7 @@ $('#l-back').addEventListener('click',()=>showForm('#loginForm'));
 
 let started=false;
 async function onSession(session){
+  if(DEMO&&started)return; // a bemutató alatt a memóriában futó adattár nem tud tagságot ellenőrizni
   if(!session){S.auth='login';route();return}
   S.me=(session.user.email||'').toLowerCase();
   let member=false;
@@ -799,8 +809,88 @@ async function onSession(session){
   if(!member){S.auth='denied';$('#deniedText').textContent=`Ezzel a címmel léptél be: ${S.me}.`;route();return}
   S.auth='in';
   if(!location.hash&&store.get('view'))history.replaceState(null,'','#'+store.get('view'));
+  if(DEMO&&!started){try{await startDemo()}catch(e){console.warn(e);toast('A bemutatót nem sikerült elindítani.')}}
   route();
   if(!started){started=true;listen()}
+}
+
+/* ---------- bemutató: egy nap lejátszása a kijelzőn, mentés és értesítés nélkül ---------- */
+// A valódi emlékeztetőket és programokat egyszer beolvassa, aztán egy memóriában futó adattárral és
+// átállított órával dolgozik. Semmi nem kerül a szerverre, a család nem kap értesítést.
+function memoryClient(seed){
+  const db={tasks:[],logs:[],alerts:[],programs:[],members:[],motion_days:[],push_subs:[],measurements:[],display_status:[],...seed};
+  const key={tasks:'id',logs:'id',alerts:'id',programs:'id',members:'email',motion_days:'date',push_subs:'endpoint',measurements:'id',display_status:'id'};
+  const defaults={alerts:{ack:false,resolved:false,pushed:false,kind:'reminder'},logs:{done:false,alerted:false,ticked:[],phase:'main',next_at:null,meds_alerted:false,count:0}};
+  const subs=[];const emit=t=>setTimeout(()=>subs.forEach(cb=>cb({table:t})),10);
+  const val=v=>v===null||v===undefined?'':String(v);
+  function Q(t){this.t=t;this.f=[];this.op='select'}
+  Q.prototype={
+    select(){return this},eq(c,v){this.f.push(r=>val(r[c])===val(v));return this},gte(c,v){this.f.push(r=>val(r[c])>=val(v));return this},
+    lt(c,v){this.f.push(r=>val(r[c])<val(v));return this},gt(c,v){this.f.push(r=>+r[c]>+v);return this},in(c,vs){this.f.push(r=>vs.map(val).includes(val(r[c])));return this},
+    order(c,o){this.ord=[c,o?.ascending!==false];return this},limit(n){this.lim=n;return this},maybeSingle(){this.single=true;return this},
+    upsert(p,o){this.op='upsert';this.p=p;this.o=o||{};return this},insert(p){this.op='insert';this.p=p;this.o={};return this},
+    update(p){this.op='update';this.p=p;return this},delete(){this.op='delete';return this},
+    run(){
+      const T=db[this.t]||(db[this.t]=[]),k=key[this.t]||'id',m=r=>this.f.every(f=>f(r));
+      if(this.op==='select'){let r=T.filter(m).map(x=>({...x}));if(this.ord){const [c,a]=this.ord;r.sort((x,y)=>(val(x[c])<val(y[c])?-1:val(x[c])>val(y[c])?1:0)*(a?1:-1))}if(this.lim)r=r.slice(0,this.lim);return {data:this.single?(r[0]||null):r,error:null}}
+      if(this.op==='upsert'||this.op==='insert'){const out=[];for(const p of [].concat(this.p)){const row={...p};if(!row[k])row[k]=Math.random().toString(36).slice(2);const i=T.findIndex(r=>r[k]===row[k]);if(i>=0){if(this.op==='insert')return {data:null,error:{message:'duplicate'}};if(!this.o.ignoreDuplicates)T[i]={...T[i],...row}}else{const n={...(defaults[this.t]||{}),...row};T.push(n);out.push(n)}}emit(this.t);return {data:out,error:null}}
+      if(this.op==='update'){const r=T.filter(m);r.forEach(x=>Object.assign(x,this.p));emit(this.t);return {data:r,error:null}}
+      if(this.op==='delete'){db[this.t]=T.filter(r=>!m(r));emit(this.t);return {data:null,error:null}}
+    },
+    then(a,b){return Promise.resolve().then(()=>this.run()).then(a,b)}
+  };
+  return {
+    from:t=>new Q(t),rpc:async()=>({data:null,error:null}),
+    channel(){const ch={on(_,__,cb){subs.push(cb);return ch},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return ch}};return ch},
+    functions:{invoke:async(n,o)=>{const b=o?.body||{};if(b.action==='alert'){const a=db.alerts.find(x=>x.id===b.id);if(a)demoNotice(a)}return {data:{sent:0},error:null}}},
+    auth:{signOut:async()=>({})},
+  };
+}
+const D={steps:[],i:-1,base:0,anchor:0};
+function startClock(){
+  const Real=Date;
+  class SimDate extends Real{constructor(...a){if(a.length)super(...a);else super(D.base+(Real.now()-D.anchor))}static now(){return D.base+(Real.now()-D.anchor)}}
+  window.Date=SimDate;D.Real=Real;
+}
+const hm=m=>`${Math.floor(m/60)}:${pad(m%60)}`;
+function setClock(min){const d=new D.Real();d.setHours(Math.floor(min/60),min%60,30,0);D.base=d.getTime();D.anchor=D.Real.now()}
+async function startDemo(){
+  const [tasks,programs]=await Promise.all([ok(sb.from('tasks').select('*')),ok(sb.from('programs').select('*'))]);
+  sb=memoryClient({tasks,programs});
+  startClock();setClock(5*60+55);
+  document.body.classList.add('demo');
+  const st=[];
+  for(const t of tasks.filter(t=>t.active!==false).sort((a,b)=>toMin(a.time)-toMin(b.time))){
+    const k=trig(t),from=toMin(t.time);
+    if(k==='nomotion')st.push({at:from,cap:`A kijelző figyelni kezdi, van-e mozgás ${fmtT(t.until)}-ig („${t.title}”). Ha nincs, a család riasztást kapna.`});
+    else if(k==='motion')st.push({at:from+15,motion:true,id:t.id,cap:`Valaki elmegy a kijelző előtt. Ezért jelenik meg: „${t.title}”`});
+    else st.push({at:from,id:t.id,cap:`Eljött az ideje: „${t.title}”`});
+  }
+  st.sort((a,b)=>a.at-b.at);
+  D.steps=[{at:5*60+55,cap:'Bemutató: így telik egy nap a kijelzőn. A „Következő” a nap következő eseményére ugrik, a „+10 perc” előre teker. A gombokat nyugodtan nyomkodd: semmi nem mentődik, és a család nem kap értesítést.'},...st,{at:22*60,cap:'Vége a napnak. A „Kilépés” visszavisz a valódi kijelzőhöz.'}];
+  $('#demoBar').hidden=false;demoShow(0);
+}
+function demoCaption(txt){$('#demoCap').textContent=`${hm(new Date().getHours()*60+new Date().getMinutes())} · ${txt}`}
+async function demoShow(i){
+  D.i=Math.min(i,D.steps.length-1);const s=D.steps[D.i];
+  const cur=new Date().getHours()*60+new Date().getMinutes();
+  if(s.at>cur)setClock(s.at);
+  demoCaption(s.cap);$('#demoAlert').textContent='';
+  if(s.motion)onMotion();
+  await demoTick();await new Promise(r=>setTimeout(r,800));renderOverlay();
+  if(s.id&&curOver&&curOver!==s.id&&!$('#over').hidden)$('#demoAlert').textContent+=(($('#demoAlert').textContent)?' ':'')+'Elöl még egy korábbi, be nem fejezett emlékeztető látszik; ha kész, utána jön ez.';
+  $('#demoNext').hidden=D.i>=D.steps.length-1;
+}
+async function demoTick(){clock();await tick();renderDisplay();renderOverlay();renderMotion()}
+function demoNotice(a){
+  const what=a.kind==='meds'?'a gyógyszerek nincsenek kipipálva':a.kind==='nomotion'?'nem volt mozgás':a.kind==='motion_missed'?'nem volt mozgás, az emlékeztető kimaradt':'nem jött válasz a kijelzőn';
+  const el=$('#demoAlert');el.textContent=`${el.textContent?el.textContent+' ':''}Most a családtagok telefonja riasztást kapna: „${a.title}”: ${what}.`;
+}
+if(DEMO){
+  $('#demoNext').addEventListener('click',()=>demoShow(D.i+1));
+  $('#demoPlus').addEventListener('click',async()=>{const cur=new Date().getHours()*60+new Date().getMinutes();if(cur+10<24*60){D.base=Date.now()+10*60000+3000;D.anchor=D.Real.now()}demoCaption('10 perccel később.');$('#demoAlert').textContent='';await demoTick();
+    while(D.i+1<D.steps.length&&D.steps[D.i+1].at<=cur+10)D.i++;});
+  $('#demoExit').addEventListener('click',()=>{location.replace(location.pathname+'#display');location.reload()});
 }
 
 /* ---------- nézetváltás és időzítés ---------- */
@@ -826,7 +916,7 @@ function route(){
 const kiosk=()=>document.documentElement.classList.contains('kiosk');
 document.addEventListener('touchmove',e=>{if(kiosk()&&!e.target.closest('#over,#meas'))e.preventDefault()},{passive:false});
 for(const ev of ['gesturestart','gesturechange'])document.addEventListener(ev,e=>{if(kiosk())e.preventDefault()});
-addEventListener('hashchange',()=>{if(/access_token|error_description/.test(location.hash))return;route()});
+addEventListener('hashchange',()=>{if(/access_token|error_description/.test(location.hash))return;if(location.hash==='#demo'||DEMO){location.reload();return}route()});
 setInterval(()=>{if(isDisplay()){clock();renderDisplay();renderOverlay();renderMotion()}},5000);
 setInterval(tick,15000);
 

@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
@@ -84,6 +84,7 @@
     <div class="dtools">
       <button id="fsBtn" type="button">Teljes képernyő</button>
       <button id="motionBtn" type="button" aria-pressed="false">Mozgásérzékelés: ki</button>
+      <a href="#demo" class="demoLink">Bemutató</a>
       <span id="dconn">Kapcsolódás…</span>
       <span id="dmotion"></span>
       <video id="mvid" playsinline muted autoplay aria-hidden="true"></video>
@@ -289,10 +290,14 @@
     </ol>
   </details>
 </main>
+<div id="demoBar" hidden role="region" aria-label="Bemutató">
+  <div class="dtxt"><p id="demoCap" role="status"></p><p id="demoAlert" role="alert"></p></div>
+  <div class="dbtns"><button type="button" id="demoPlus">+10 perc</button><button type="button" id="demoNext">Következő ›</button><button type="button" id="demoExit" class="ghost">Kilépés</button></div>
+</div>
 <div id="toast" hidden role="status"></div>
 
-<script src="config.js?v=10"></script>
+<script src="config.js?v=12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

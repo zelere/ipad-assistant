@@ -83,11 +83,13 @@ label small{font-weight:400;color:var(--mute);display:block}
 @media(max-width:700px),(orientation:portrait){#meas .mbox{grid-template-columns:1fr}}
 #meas h2{font-size:clamp(30px,4.4vw,52px)}
 #meas label{font-size:22px;color:#fff}#meas label small{color:#ffffffcc}
-.mvals{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px}
-.mval{display:grid;gap:2px;justify-items:start;text-align:start;background:#fff;color:#1a1a1f;border:4px solid #fff;border-radius:18px;padding:10px 14px;min-height:0}
+.mrow{display:flex;align-items:center;gap:12px}
+.mrow+.mrow{margin-top:12px}
+.mval{flex:0 1 auto;width:clamp(120px,14vw,170px);min-height:clamp(76px,10vh,96px);display:grid;place-items:center;background:#fff;color:#1a1a1f;border:4px solid #fff;border-radius:18px;padding:4px 10px;font-size:clamp(40px,5vw,60px);line-height:1.1}
 .mval.on{border-color:var(--sun);box-shadow:0 0 0 3px var(--sun)}
-.mval .ml{font-size:18px}.mval .mu{font-size:15px;color:#5b5b66}
-.mval .mv{font-size:clamp(40px,5vw,60px);line-height:1.1}.mval .ph{color:#b9b9c2}
+.mval .ph{color:#b9b9c2}
+.mslash{font-size:clamp(44px,5.4vw,64px);line-height:1}
+.mpulse span{font-size:clamp(24px,2.8vw,32px)}
 .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .pad button{font-size:clamp(30px,4vw,44px);min-height:clamp(64px,9vh,88px);background:#ffffff1f;border-color:#ffffff66;color:#fff;border-radius:18px}
 .pad button:active{background:#ffffff55}

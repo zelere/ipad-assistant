@@ -462,7 +462,10 @@ function openMeas(kind){
   $('#mErr').textContent='';renderPad();$('#meas').hidden=false;
 }
 function renderPad(){
-  $('#mFields').innerHTML=`<div class="mvals">${MK.f.map((f,i)=>`<button type="button" class="mval${i===MK.a?' on':''}" data-f="${i}" aria-label="${f.l}: ${MK.v[f.k]||'üres'}"><span class="ml">${f.l}</span><span class="mv">${MK.v[f.k]?esc(MK.v[f.k]):'<span class="ph">–</span>'}</span><span class="mu">${f.u}</span></button>`).join('')}</div>`;
+  const box=i=>{const f=MK.f[i],v=MK.v[f.k];return `<button type="button" class="mval${i===MK.a?' on':''}" data-f="${i}" aria-label="${f.l}: ${v||'üres'}">${v?esc(v):'<span class="ph">–</span>'}</button>`};
+  $('#mFields').innerHTML=measKind==='glucose'
+    ?`<div class="mrow">${box(0)}</div>`
+    :`<div class="mrow">${box(0)}<span class="mslash" aria-hidden="true">/</span>${box(1)}</div><div class="mrow mpulse"><span>Pulzus:</span>${box(2)}</div>`;
 }
 function padKey(k){
   const f=MK.f[MK.a];if(!f)return;let c=MK.v[f.k];
